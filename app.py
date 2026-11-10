@@ -3,8 +3,9 @@
 `python app.py --claim "The Eiffel Tower opened in 1889"` checks a claim instead
 and opens the report with a rating (true, false, mixed, ...).
 
-Uses the real planner, researcher and writer; critique, audit and finalize are
-still the stubs in graph/builder.py, so every claim currently counts as verified.
+Uses the real planner, researcher, critic and writer; ground_check, audit and
+finalize are still the versions in graph/builder.py, so quotes aren't fuzzy-matched
+yet and every report sentence passes the audit.
 Progress and cost go to stderr, the report to stdout (or --out).
 """
 import argparse
@@ -16,6 +17,7 @@ from pathlib import Path
 
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agents.critique import critic_agent
 from agents.planner import planner_agent
 from agents.researcher import research_agent
 from agents.writer import CITATION, writer_agent
@@ -24,7 +26,7 @@ from graph.context import RunContext
 from llm import PRICES
 from schemas import Claim, Evidence, Report, Usage
 
-REAL_NODES = {"plan": planner_agent, "research": research_agent, "write": writer_agent}
+REAL_NODES = {"plan": planner_agent, "research": research_agent, "critique": critic_agent, "write": writer_agent}
 REQUIRED_KEYS = ("ANTHROPIC_API_KEY", "TAVILY_API_KEY")
 RATING_LABELS = {
     "TRUE": "True",
@@ -117,7 +119,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--max-sub-questions", type=int, default=defaults.max_sub_questions)
     p.add_argument("--max-tool-calls", type=int, default=defaults.max_research_tool_calls,
                    help="searches + fetches per sub-question")
-    for role in ("planner", "researcher", "writer"):
+    for role in ("planner", "researcher", "critic", "writer"):
         p.add_argument(f"--{role}-model", default=getattr(defaults, f"{role}_model"), choices=sorted(PRICES))
     return p.parse_args(argv)
 
@@ -132,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     ctx = RunContext(
         planner_model=args.planner_model,
         researcher_model=args.researcher_model,
+        critic_model=args.critic_model,
         writer_model=args.writer_model,
         max_sub_questions=args.max_sub_questions,
         max_research_tool_calls=args.max_tool_calls,
