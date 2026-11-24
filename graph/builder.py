@@ -2,27 +2,27 @@
 
 LLM nodes are stubs that return fixed data, so the topology (fan-out, revision
 loop, write/audit retry) can be tested before any prompts exist. Replace them
-one at a time with the real agents via build_graph(nodes={...}).
+one at a time with the real agents via build_graph(nodes={...}). ground_check
+needs no LLM, so the real one from agents/ is the default.
 """
 from datetime import datetime, timezone
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
+from agents.ground_check import ground_check
 from graph.context import RunContext
 from graph.state import PASSING, FactCheckInput, FactCheckOutput, FactCheckState, ResearchTask, initial_run_fields
 from schemas import (
     Claim,
     Evidence,
     Report,
-    RevisionRequest,
     SentenceVerdict,
     SubQuestion,
     Usage,
     Verdict,
 )
 
-MAX_ROUNDS = 2           # revision rounds after the first research pass
 MAX_WRITE_ATTEMPTS = 2   # write -> audit cycles before we finalize anyway
 
 
@@ -69,7 +69,7 @@ def critique(state: FactCheckState) -> dict:
             claim_id=c.id,
             label="SUPPORTED",
             confidence=1.0,
-            quote="stub quote",
+            quote=state["evidence"][c.evidence_ids[0]].text if c.evidence_ids else "",
             evidence_id=c.evidence_ids[0] if c.evidence_ids else None,
             reason="stub",
         )
@@ -97,35 +97,7 @@ def audit(state: FactCheckState) -> dict:
     return {"sentence_verdicts": sentence_verdicts, "usage": Usage(input_tokens=1)}
 
 
-# --- deterministic nodes (no LLM) ---
-
-def ground_check(state: FactCheckState) -> dict:
-    """Turn failing verdicts into revision requests, one per sub-question."""
-    failing = [v for v in state["verdicts"].values() if v.label not in PASSING]
-    if not failing or state["round"] >= MAX_ROUNDS:
-        return {"revision_requests": []}
-
-    next_round = state["round"] + 1
-    grouped: dict[str, list[Verdict]] = {}
-    for v in failing:
-        grouped.setdefault(state["claims"][v.claim_id].sub_question_id, []).append(v)
-
-    requests = [
-        RevisionRequest(
-            round=next_round,
-            sub_question_id=sq_id,
-            claim_ids=[v.claim_id for v in vs],
-            missing="; ".join(v.reason for v in vs),
-        )
-        for sq_id, vs in grouped.items()
-    ]
-    # drop the old verdicts so critique re-judges whatever research brings back
-    return {
-        "round": next_round,
-        "revision_requests": requests,
-        "verdicts": {v.claim_id: None for v in failing},
-    }
-
+# --- deterministic nodes (no LLM; ground_check lives in agents/) ---
 
 def finalize(state: FactCheckState) -> dict:
     unverified = sorted(

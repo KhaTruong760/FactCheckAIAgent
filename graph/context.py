@@ -15,3 +15,5 @@ class RunContext:
     max_sub_questions: int = 5
     max_claims_per_question: int = 6
     max_research_tool_calls: int = 8  # searches + fetches per sub-question
+    max_rounds: int = 2               # revision rounds after the first research pass
+    max_cost_usd: float = 1.00        # no new revision round once a run has spent this much

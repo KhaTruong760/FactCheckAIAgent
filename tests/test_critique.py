@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from xml.sax.saxutils import unescape
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -64,14 +65,17 @@ class FakeModel:
 
 
 def _support_all(label="SUPPORTED"):
-    """Respond with one verdict per <claim> in the prompt, citing its first source."""
+    """Respond with one verdict per <claim> in the prompt, quoting its first source in full."""
     def respond(user_text):
         js = []
-        for line in user_text.splitlines():
+        lines = user_text.splitlines()
+        pages = {line.split('"')[1]: lines[i + 1] for i, line in enumerate(lines)
+                 if line.startswith("<untrusted_document id=")}
+        for line in lines:
             if line.startswith("<claim id="):
                 _, cid, _, sources, _ = line.split('"', 4)
                 eid = sources.split()[0]
-                js.append(_judgement(cid, label=label, evidence_id=eid, quote=f"Page {eid} text."))
+                js.append(_judgement(cid, label=label, evidence_id=eid, quote=unescape(pages[eid])))
         return {"raw": _raw(), "parsed": Judgements(verdicts=js), "parsing_error": None}
     return respond
 
@@ -240,5 +244,5 @@ def test_failing_claims_go_back_to_research_until_max_rounds(fake_model):
     out = build_graph({"critique": critic_agent}).invoke({"run_id": "r1", "topic": "Eiffel"},
                                                          context=RunContext())
     # first pass plus MAX_ROUNDS revisions, two sub-questions each
-    assert len(holder["model"].calls) == 2 * (builder.MAX_ROUNDS + 1)
-    assert out["unverified_claim_ids"] == [f"q{i}-r{builder.MAX_ROUNDS}-c1" for i in (1, 2)]
+    assert len(holder["model"].calls) == 2 * (RunContext().max_rounds + 1)
+    assert out["unverified_claim_ids"] == [f"q{i}-r{RunContext().max_rounds}-c1" for i in (1, 2)]

@@ -1,7 +1,10 @@
 import pytest
 
 from graph import builder
-from graph.builder import MAX_ROUNDS, MAX_WRITE_ATTEMPTS, build_graph
+from graph.builder import MAX_WRITE_ATTEMPTS, build_graph
+from graph.context import RunContext
+
+MAX_ROUNDS = RunContext().max_rounds
 from schemas import SentenceVerdict, SubQuestion, Usage
 
 INPUT = {"run_id": "r1", "topic": "the Eiffel Tower"}

@@ -1,10 +1,13 @@
+import threading
 from datetime import date, datetime, timezone
 
 import pytest
 
 import app
 from app import format_usage, main, parse_args, render_markdown, run
+from graph import builder
 from graph.context import RunContext
+from graph.trace import JsonlTrace, read_trace
 from schemas import Claim, Evidence, Report, Usage
 
 
@@ -95,8 +98,9 @@ def test_format_usage_lists_nodes_then_total():
 
 
 @pytest.fixture
-def stub_pipeline(monkeypatch):
-    """Run main() on the stub nodes with fake API keys."""
+def stub_pipeline(monkeypatch, tmp_path):
+    """Run main() on the stub nodes with fake API keys, writing runs/ under tmp_path."""
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(app, "REAL_NODES", {})
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setenv("TAVILY_API_KEY", "x")
@@ -141,3 +145,67 @@ def test_args_map_onto_run_context():
     assert args.planner_model == RunContext().planner_model
     with pytest.raises(SystemExit):
         parse_args(["topic", "--writer-model", "gpt-4"])
+    assert parse_args(["topic"]).max_rounds == RunContext().max_rounds
+
+
+@pytest.mark.parametrize("argv", [[], ["topic", "--resume", "abc"]])
+def test_topic_or_resume_is_required_but_not_both(argv):
+    with pytest.raises(SystemExit):
+        parse_args(argv)
+
+
+# --- checkpoints, resume and trace ---
+
+def test_main_traces_every_node_to_jsonl(stub_pipeline, tmp_path, capsys):
+    assert main(["Eiffel", "--run-id", "t1"]) == 0
+    records = read_trace(tmp_path / "runs" / "t1.jsonl")
+    assert [r["node"] for r in records][0] == "plan" and records[-1]["node"] == "finalize"
+    research = [r for r in records if r["node"] == "research"]
+    assert len(research) == 2
+    # pages are logged by URL only
+    assert all(isinstance(url, str) for r in research for url in r["evidence"].values())
+
+
+def test_trace_shows_revision_rounds(tmp_path):
+    def critique(state):
+        out = builder.critique(state)
+        out["verdicts"] = {cid: v.model_copy(update={"label": "UNSUPPORTED"}) for cid, v in out["verdicts"].items()}
+        return out
+
+    with JsonlTrace(tmp_path / "t.jsonl") as trace:
+        run("Eiffel", RunContext(max_rounds=2), nodes={"critique": critique}, trace=trace)
+    checks = [r for r in read_trace(tmp_path / "t.jsonl") if r["node"] == "ground_check"]
+    assert [r.get("round") for r in checks] == [1, 2, None]
+    assert [len(r["revision_requests"]) for r in checks] == [2, 2, 0]
+
+
+def test_killed_run_resumes_from_its_checkpoint(stub_pipeline, monkeypatch, tmp_path, capsys):
+    calls, kill, q1_done = [], {"on": True}, threading.Event()
+
+    def research(task):
+        # branches run on parallel threads: kill q2 only once q1 has finished
+        calls.append(task["sub_question"].id)
+        if task["sub_question"].id == "q2" and kill["on"]:
+            q1_done.wait(timeout=5)
+            raise KeyboardInterrupt
+        out = builder.research(task)
+        if task["sub_question"].id == "q1":
+            q1_done.set()
+        return out
+
+    monkeypatch.setattr(app, "REAL_NODES", {"research": research})
+    assert main(["Eiffel", "--run-id", "t1"]) == 130
+    assert "python app.py --resume t1" in capsys.readouterr().err
+
+    kill["on"] = False
+    assert main(["--resume", "t1"]) == 0
+    out, _ = capsys.readouterr()
+    assert out.startswith("# Fact check: Eiffel\n")
+    assert sorted(calls) == ["q1", "q2", "q2"]
+    nodes = [r["node"] for r in read_trace(tmp_path / "runs" / "t1.jsonl")]
+    assert nodes.count("plan") == 1 and nodes[-1] == "finalize"
+
+
+def test_resume_of_unknown_run_fails_cleanly(stub_pipeline, capsys):
+    assert main(["--resume", "nope"]) == 2
+    assert "No checkpoint for run 'nope'" in capsys.readouterr().err

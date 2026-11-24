@@ -3,9 +3,12 @@
 `python app.py --claim "The Eiffel Tower opened in 1889"` checks a claim instead
 and opens the report with a rating (true, false, mixed, ...).
 
-Uses the real planner, researcher, critic and writer; ground_check, audit and
-finalize are still the versions in graph/builder.py, so quotes aren't fuzzy-matched
-yet and every report sentence passes the audit.
+Every step is checkpointed to runs/checkpoints.sqlite and traced to
+runs/<run_id>.jsonl, so a killed run continues with `python app.py --resume <run_id>`.
+
+Uses the real planner, researcher, critic, ground_check and writer; audit and
+finalize are still the versions in graph/builder.py, so every report sentence
+passes the audit.
 Progress and cost go to stderr, the report to stdout (or --out).
 """
 import argparse
@@ -15,14 +18,14 @@ import sys
 import uuid
 from pathlib import Path
 
-from langgraph.checkpoint.memory import InMemorySaver
-
 from agents.critique import critic_agent
 from agents.planner import planner_agent
 from agents.researcher import research_agent
 from agents.writer import CITATION, writer_agent
 from graph.builder import build_graph
+from graph.checkpoint import memory_checkpointer, sqlite_checkpointer
 from graph.context import RunContext
+from graph.trace import JsonlTrace
 from llm import PRICES
 from schemas import Claim, Evidence, Report, Usage
 
@@ -37,18 +40,36 @@ RATING_LABELS = {
 }
 
 
-def run(topic: str, ctx: RunContext, run_id: str | None = None, nodes: dict | None = None,
-        log=lambda msg: None, mode: str = "topic") -> tuple[dict, dict[str, Usage]]:
-    """Run the pipeline; return its full final state (not just FactCheckOutput) and usage per node."""
+class UnknownRun(LookupError):
+    pass
+
+
+def run(topic: str | None, ctx: RunContext, run_id: str | None = None, nodes: dict | None = None,
+        log=lambda msg: None, mode: str = "topic", checkpointer=None,
+        trace: JsonlTrace | None = None) -> tuple[dict, dict[str, Usage]]:
+    """Run the pipeline; return its full final state (not just FactCheckOutput) and usage per node.
+
+    With topic=None, continue run_id from its last checkpoint instead of starting a new run.
+    Usage per node then only covers the steps run in this call.
+    """
     run_id = run_id or uuid.uuid4().hex[:8]
-    # the checkpointer is only here so we can read claims/evidence back for the sources list
-    graph = build_graph(REAL_NODES if nodes is None else nodes, checkpointer=InMemorySaver())
+    # without a persistent checkpointer, this one is only here to read claims/evidence back
+    graph = build_graph(REAL_NODES if nodes is None else nodes,
+                        checkpointer=checkpointer or memory_checkpointer())
     config = {"configurable": {"thread_id": run_id}, "recursion_limit": 50}
+    if topic is None:
+        if not graph.get_state(config).values:
+            raise UnknownRun(f"No checkpoint for run {run_id!r}")
+        inputs = None
+    else:
+        inputs = {"run_id": run_id, "topic": topic, "mode": mode}
+
     by_node: dict[str, Usage] = {}
-    for update in graph.stream({"run_id": run_id, "topic": topic, "mode": mode}, config, context=ctx,
-                               stream_mode="updates"):
+    for update in graph.stream(inputs, config, context=ctx, stream_mode="updates"):
         for node, delta in update.items():
             log(f"  done: {node}")
+            if trace:
+                trace.write(node, delta)
             # each update is that node's own return value, so its usage is the node's delta
             if delta and delta.get("usage"):
                 by_node[node] = by_node.get(node, Usage()) + delta["usage"]
@@ -111,17 +132,25 @@ def render_markdown(report: Report, claims: dict[str, Claim], evidence: dict[str
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     defaults = RunContext()
     p = argparse.ArgumentParser(description="Research a topic and print a cited fact-check report.")
-    p.add_argument("topic", help="what to fact-check, e.g. \"the Eiffel Tower\"")
+    p.add_argument("topic", nargs="?", help="what to fact-check, e.g. \"the Eiffel Tower\"")
     p.add_argument("--claim", action="store_true",
                    help="treat the input as a claim to rate, e.g. \"The Eiffel Tower opened in 1889\"")
     p.add_argument("--out", type=Path, help="write the Markdown report here instead of stdout")
     p.add_argument("--run-id", help="thread id for this run (default: random)")
+    p.add_argument("--resume", metavar="RUN_ID", help="continue a killed or failed run from its last checkpoint")
+    p.add_argument("--runs-dir", type=Path, default=Path("runs"), help="where checkpoints and traces go")
     p.add_argument("--max-sub-questions", type=int, default=defaults.max_sub_questions)
     p.add_argument("--max-tool-calls", type=int, default=defaults.max_research_tool_calls,
                    help="searches + fetches per sub-question")
+    p.add_argument("--max-rounds", type=int, default=defaults.max_rounds, help="revision rounds after research")
+    p.add_argument("--max-cost", type=float, default=defaults.max_cost_usd,
+                   help="USD; no new revision round once a run has spent this much")
     for role in ("planner", "researcher", "critic", "writer"):
         p.add_argument(f"--{role}-model", default=getattr(defaults, f"{role}_model"), choices=sorted(PRICES))
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if (args.topic is None) == (args.resume is None):
+        p.error("give a topic or --resume RUN_ID, not both")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -138,11 +167,29 @@ def main(argv: list[str] | None = None) -> int:
         writer_model=args.writer_model,
         max_sub_questions=args.max_sub_questions,
         max_research_tool_calls=args.max_tool_calls,
+        max_rounds=args.max_rounds,
+        max_cost_usd=args.max_cost,
     )
     log = lambda msg: print(msg, file=sys.stderr, flush=True)
     mode = "claim" if args.claim else "topic"
-    log(f"Fact-checking {mode} {args.topic!r}...")
-    state, by_node = run(args.topic, ctx, run_id=args.run_id, log=log, mode=mode)
+    run_id = args.resume or args.run_id or uuid.uuid4().hex[:8]
+    if args.resume:
+        log(f"Resuming run {run_id}...")
+    else:
+        log(f"Fact-checking {mode} {args.topic!r} (run {run_id})...")
+    try:
+        with sqlite_checkpointer(args.runs_dir / "checkpoints.sqlite") as cp, \
+                JsonlTrace(args.runs_dir / f"{run_id}.jsonl") as trace:
+            state, by_node = run(args.topic, ctx, run_id=run_id, log=log, mode=mode, checkpointer=cp, trace=trace)
+    except UnknownRun as e:
+        log(str(e))
+        return 2
+    except KeyboardInterrupt:
+        log(f"Interrupted. Continue with: python app.py --resume {run_id}")
+        return 130
+    except Exception:
+        log(f"Run failed. After fixing the cause, continue with: python app.py --resume {run_id}")
+        raise
 
     markdown = render_markdown(state["report"], state["claims"], state["evidence"],
                                state.get("unverified_claim_ids", []))
