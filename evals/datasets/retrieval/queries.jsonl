@@ -1,0 +1,20 @@
+{"id": "q01", "query": "How tall is the Eiffel Tower today?", "answers": ["Eiffel Tower is 330 metres tall"], "note": "number + paraphrase; forum says 300 m"}
+{"id": "q02", "query": "What was the Eiffel Tower's original height in 1889?", "answers": ["stood 312 metres tall"], "note": "two similar heights on one page"}
+{"id": "q03", "query": "Who were the engineers that designed the Eiffel Tower?", "answers": ["Maurice Koechlin"], "note": "name lookup"}
+{"id": "q04", "query": "How many rivets hold the Eiffel Tower together?", "answers": ["2.5 million rivets"], "note": "exact term"}
+{"id": "q05", "query": "How frequently does the Paris tower get a new coat of paint?", "answers": ["every seven years"], "note": "paraphrase; Tokyo Tower distractor"}
+{"id": "q06", "query": "Which building overtook the Eiffel Tower as the world's tallest structure?", "answers": ["Chrysler Building"], "note": "paraphrase"}
+{"id": "q07", "query": "Why was the Eiffel Tower not torn down when its permit expired?", "answers": ["radiotelegraph"], "note": "paraphrase; forum distractor"}
+{"id": "q08", "query": "How tall is Tokyo Tower?", "answers": ["at 333 metres"], "note": "near-identical question about Eiffel"}
+{"id": "q09", "query": "What colours is Tokyo Tower painted and why?", "answers": ["international orange"], "note": "exact term"}
+{"id": "q10", "query": "How long is the Great Barrier Reef?", "answers": ["2,300 kilometres"], "note": "number"}
+{"id": "q11", "query": "When was the Great Barrier Reef listed as a World Heritage site?", "answers": ["World Heritage List in 1981"], "note": "paraphrase"}
+{"id": "q12", "query": "Which animal preys on the coral of the Great Barrier Reef?", "answers": ["crown-of-thorns"], "note": "paraphrase: animal/predator"}
+{"id": "q13", "query": "Why do corals lose their colour and go white?", "answers": ["expel the algae"], "note": "paraphrase; no 'bleaching' in query"}
+{"id": "q14", "query": "How do scientists measure accumulated heat stress on coral reefs?", "answers": ["Degree Heating Weeks"], "note": "concept"}
+{"id": "q15", "query": "How long does it take a reef to recover after severe bleaching?", "answers": ["10 to 15 years"], "note": "number"}
+{"id": "q16", "query": "Where did the Apollo 11 lunar module touch down?", "answers": ["Sea of Tranquility"], "note": "paraphrase: touch down/landed"}
+{"id": "q17", "query": "Which Apollo 11 astronaut stayed in orbit around the Moon?", "answers": ["Michael Collins remained"], "note": "name appears in two chunks"}
+{"id": "q18", "query": "How much moon rock did the first Moon landing bring back?", "answers": ["21.5 kilograms"], "note": "paraphrase: moon rock/lunar material"}
+{"id": "q19", "query": "What change to mRNA stopped it from causing inflammation?", "answers": ["pseudouridine"], "note": "concept"}
+{"id": "q20", "query": "When did the FDA first authorize an mRNA COVID-19 vaccine?", "answers": ["December 11, 2020"], "note": "date, two dates on page"}

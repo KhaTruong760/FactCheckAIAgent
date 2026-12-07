@@ -3,6 +3,9 @@
 The model only returns claim texts and the URLs that support them. Evidence is
 built in code from the pages the fetch tool actually downloaded, so a claim can't
 cite a page the agent never read, and evidence text is never written by the LLM.
+
+Every fetched page also goes into a per-branch EvidenceIndex, which the agent
+searches with `retrieve` to find the passage that states a fact.
 """
 import hashlib
 from datetime import datetime, timezone
@@ -18,11 +21,12 @@ from pydantic import BaseModel, Field
 from graph.context import RunContext
 from graph.state import ResearchTask
 from llm import chat_model, load_prompt, usage_from
+from retrieval.credibility import domain_score
+from retrieval.index import EvidenceIndex
 from schemas import Claim, Evidence
 from tools.fetch_page_tool import MAX_CHARS, FetchError, _wrap_untrusted, fetch_page, fetch_page_content
+from tools.retrieve_tool import make_retrieve_tool
 from tools.tavily_tool import web_search
-
-DEFAULT_DOMAIN_SCORE = 0.5  # neutral until tools/credibility.py exists
 
 
 class FoundClaim(BaseModel):
@@ -42,10 +46,11 @@ class ResearchFailed(RuntimeError):
 def research_agent(task: ResearchTask, runtime: Runtime[RunContext]) -> dict:
     ctx = runtime.context or RunContext()
     pages: dict[str, dict] = {}  # url -> page, filled by the fetch tool as the agent reads
+    index = EvidenceIndex()      # the same pages, chunked for `retrieve`
     agent = create_agent(
         model=chat_model(ctx.researcher_model, effort="medium"),
-        tools=[web_search, recording_fetch_page(pages)],
-        system_prompt=load_prompt("researcher_v1").format(
+        tools=[web_search, recording_fetch_page(pages, index), make_retrieve_tool(index, rerank=ctx.rerank)],
+        system_prompt=load_prompt("researcher_v2").format(
             max_claims=ctx.max_claims_per_question,
             max_tool_calls=ctx.max_research_tool_calls,
         ),
@@ -74,8 +79,8 @@ def research_agent(task: ResearchTask, runtime: Runtime[RunContext]) -> dict:
     return {"evidence": evidence, "claims": claims, "usage": usage_from(out["messages"])}
 
 
-def recording_fetch_page(pages: dict[str, dict]):
-    """fetch_page, but every page it downloads is also stored in `pages`."""
+def recording_fetch_page(pages: dict[str, dict], index: EvidenceIndex | None = None):
+    """fetch_page, but every page it downloads is also stored in `pages` (and indexed)."""
     @tool("fetch_page", description=fetch_page.description)
     def fetch(url: str) -> str:
         try:
@@ -84,6 +89,8 @@ def recording_fetch_page(pages: dict[str, dict]):
             return f"ERROR: {e}"
         # key by both: the model may cite the requested URL or the final one after redirects
         pages[url] = pages[page["url"]] = page
+        if index is not None:
+            index.add(_to_evidence(page, datetime.now(timezone.utc)))
         return _wrap_untrusted(page)
     return fetch
 
@@ -137,7 +144,7 @@ def _to_evidence(page: dict, retrieved_at: datetime) -> Evidence:
         published_at=page["published_at"],
         retrieved_at=retrieved_at,
         text=text,
-        domain_score=DEFAULT_DOMAIN_SCORE,
+        domain_score=domain_score(page["url"]),
     )
 
 

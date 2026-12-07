@@ -6,9 +6,9 @@ and opens the report with a rating (true, false, mixed, ...).
 Every step is checkpointed to runs/checkpoints.sqlite and traced to
 runs/<run_id>.jsonl, so a killed run continues with `python app.py --resume <run_id>`.
 
-Uses the real planner, researcher, critic, ground_check and writer; audit and
-finalize are still the versions in graph/builder.py, so every report sentence
-passes the audit.
+Uses the real planner, researcher, critic, ground_check, writer and audit;
+finalize is still the version in graph/builder.py, so sentences that fail the
+audit twice stay in the report.
 Progress and cost go to stderr, the report to stdout (or --out).
 """
 import argparse
@@ -18,6 +18,7 @@ import sys
 import uuid
 from pathlib import Path
 
+from agents.audit import audit_agent
 from agents.critique import critic_agent
 from agents.planner import planner_agent
 from agents.researcher import research_agent
@@ -29,7 +30,8 @@ from graph.trace import JsonlTrace
 from llm import PRICES
 from schemas import Claim, Evidence, Report, Usage
 
-REAL_NODES = {"plan": planner_agent, "research": research_agent, "critique": critic_agent, "write": writer_agent}
+REAL_NODES = {"plan": planner_agent, "research": research_agent, "critique": critic_agent, "write": writer_agent,
+              "audit": audit_agent}
 REQUIRED_KEYS = ("ANTHROPIC_API_KEY", "TAVILY_API_KEY")
 RATING_LABELS = {
     "TRUE": "True",

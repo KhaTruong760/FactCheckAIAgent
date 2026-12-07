@@ -164,7 +164,7 @@ def test_render_task_wraps_question_and_adds_revision_feedback():
 
 
 def test_prompt_formats():
-    text = researcher.load_prompt("researcher_v1").format(max_claims=3, max_tool_calls=5)
+    text = researcher.load_prompt("researcher_v2").format(max_claims=3, max_tool_calls=5)
     assert "1 and 3 claims" in text and "budget of 5 tool calls" in text
 
 

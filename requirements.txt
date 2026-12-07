@@ -7,6 +7,10 @@
   httpx
   trafilatura
   rapidfuzz==3.14.6
+  rank-bm25==0.2.2
+  fastembed==0.9.1
+  py-rust-stemmers==0.1.8
+  numpy
   python-dotenv==1.2.2
   pytest
   respx
