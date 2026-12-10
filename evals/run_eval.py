@@ -9,8 +9,9 @@ strict macro-F1 over the three gold classes (PARTIAL counts as wrong), with leni
 macro-F1 (PARTIAL read as SUPPORTED) beside it. The .jsonl keeps every prediction
 with its reason and quote, for reading misses without paying for the model again.
 
-A claim the Critic refuses or answers unparseably is scored as ERROR (always wrong)
-and listed; any other exception (bad API key, network) stops the run.
+A claim the Critic refuses, answers unparseably or leaves out of its answer is scored
+as ERROR (always wrong) and listed; any other exception (bad API key, network) stops
+the run.
 """
 import argparse
 import json
@@ -20,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
-from agents.critique import PROMPT, CriticRefused, judge_claims
+from agents.critique import NO_VERDICT, PROMPT, CriticRefused, judge_claims
 from evals.metrics import accuracy, confusion_matrix, macro_f1, partial_as_supported, per_class
 from evals.scifact import OUT as SCIFACT, ClaimExample, load_examples
 from graph.context import RunContext
@@ -54,6 +55,8 @@ def predict(examples: list[ClaimExample], judge: Judge, concurrency: int) -> tup
             usage = Usage()
         else:
             row |= verdict.model_dump(include={"label", "confidence", "evidence_id", "quote", "reason"})
+            if verdict.reason.startswith(NO_VERDICT):  # the pipeline reads this as UNSUPPORTED; here it's a failure
+                row["label"] = ERROR
         row["seconds"] = round(time.perf_counter() - start, 2)
         return row, usage
 

@@ -178,6 +178,19 @@ def test_skipped_claim_is_unsupported():
     assert out["a"].evidence_id is None
 
 
+def test_skipped_claim_reason_names_what_the_model_answered():
+    out = to_verdicts(Judgements(verdicts=[_judgement("scifact-1")]), [_claim("a")])
+    assert out["a"].reason.startswith(critique.NO_VERDICT)
+    assert "['scifact-1']" in out["a"].reason
+
+
+
+def test_ids_with_stray_whitespace_still_match():
+    j = _judgement("s cif act -1", evidence_id=" e 1")
+    out = to_verdicts(Judgements(verdicts=[j]), [_claim("scifact-1")])
+    assert out["scifact-1"].label == "SUPPORTED"
+    assert out["scifact-1"].claim_id == "scifact-1" and out["scifact-1"].evidence_id == "e1"
+
 @pytest.mark.parametrize("label", ["SUPPORTED", "PARTIAL", "CONTRADICTED"])
 def test_label_citing_a_page_the_claim_doesnt_cite_is_downgraded(label):
     out = to_verdicts(Judgements(verdicts=[_judgement("a", label=label, evidence_id="e2")]), [_claim("a")])

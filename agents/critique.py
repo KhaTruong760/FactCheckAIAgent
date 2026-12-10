@@ -10,9 +10,10 @@ The model never sees the topic or the claim being checked, only claims and
 pages. That keeps it a plain claim-vs-evidence classifier, which is what the
 Week 4 evals call directly through judge_claims().
 
-Code, not the model, decides which IDs are valid: verdicts for unknown claims
-are dropped, a claim the model skipped is marked UNSUPPORTED, and a verdict that
-points at a page the claim doesn't cite is downgraded. Whether the quote really
+Code, not the model, decides which IDs are valid: IDs are matched ignoring
+whitespace (the model sometimes spaces one out, e.g. "s cif act -887"), verdicts
+for unknown claims are dropped, a claim the model skipped is marked UNSUPPORTED,
+and a verdict that points at a page the claim doesn't cite is downgraded. Whether the quote really
 appears on the page is checked afterwards by ground_check.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -35,6 +36,7 @@ from tools.retrieve_tool import make_retrieve_tool
 
 NEEDS_EVIDENCE = {"SUPPORTED", "PARTIAL", "CONTRADICTED"}  # labels that must point at a page
 PROMPT = "critic_v2"
+NO_VERDICT = "Critic returned no verdict for this claim."  # reason prefix when the model skipped a claim
 RETRIEVE_DESCRIPTION = """Search the source pages of the claims you are judging for the passages most relevant to a query.
 
 Use it to find the exact sentence that supports or contradicts a claim when a page is long.
@@ -150,14 +152,15 @@ def render_input(claims: list[Claim], evidence: dict[str, Evidence]) -> str:
 
 def to_verdicts(judgements: Judgements, claims: list[Claim]) -> dict[str, Verdict]:
     """Turn the model's judgements into Verdicts, trusting only IDs that exist."""
-    by_id = {c.id: c for c in claims}
+    by_id = {_squash(c.id): c for c in claims}
     verdicts: dict[str, Verdict] = {}
     for j in judgements.verdicts:
-        claim = by_id.get(j.claim_id)
-        if claim is None or j.claim_id in verdicts:
+        claim = by_id.get(_squash(j.claim_id))
+        if claim is None or claim.id in verdicts:
             continue  # invented or duplicate claim id: keep the first verdict
         label, reason = j.label, " ".join(j.reason.split())
-        evidence_id = j.evidence_id if j.evidence_id in claim.evidence_ids else None
+        cited = {_squash(eid): eid for eid in claim.evidence_ids}
+        evidence_id = cited.get(_squash(j.evidence_id or ""))
         if label in NEEDS_EVIDENCE and evidence_id is None:
             label, reason = "UNSUPPORTED", f"Downgraded from {j.label}: no page this claim cites was given. {reason}"
         verdicts[claim.id] = Verdict(
@@ -168,8 +171,15 @@ def to_verdicts(judgements: Judgements, claims: list[Claim]) -> dict[str, Verdic
             evidence_id=evidence_id,
             reason=reason,
         )
+    # what the model actually answered, so a rare skip can be diagnosed from the reason alone
+    returned = [j.claim_id for j in judgements.verdicts]
     for claim in claims:
         if claim.id not in verdicts:
             verdicts[claim.id] = Verdict(claim_id=claim.id, label="UNSUPPORTED", confidence=0.0, quote="",
-                                         evidence_id=None, reason="Critic returned no verdict for this claim.")
+                                         evidence_id=None, reason=f"{NO_VERDICT} Verdicts returned for: {returned}")
     return verdicts
+
+
+def _squash(id_: str) -> str:
+    """An ID with its whitespace removed, for matching what the model wrote back."""
+    return "".join(id_.split())

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from agents.critique import CriticRefused
+from agents.critique import NO_VERDICT, CriticRefused
 from evals import run_eval
 from evals.run_eval import ERROR, predict, render, score
 from evals.scifact import load_examples
@@ -56,6 +56,16 @@ def test_refusal_becomes_an_error_row(data):
     assert [r["label"] for r in rows] == ["SUPPORTED", ERROR, ERROR]
     assert "declined" in rows[1]["reason"]
     assert usage.input_tokens == 100  # failed claims add no usage
+
+
+def test_skipped_claim_becomes_an_error_row(data):
+    def skips(ex):
+        verdict = Verdict(claim_id=ex.claim.id, label="UNSUPPORTED", confidence=0.0, quote="",
+                          evidence_id=None, reason=f"{NO_VERDICT} Verdicts returned for: []")
+        return verdict, Usage(input_tokens=100)
+    rows, usage = predict(load_examples(data, limit=1), skips, concurrency=1)
+    assert rows[0]["label"] == ERROR and "returned for: []" in rows[0]["reason"]
+    assert usage.input_tokens == 100  # the call was made and paid for
 
 
 def test_other_exceptions_stop_the_run(data):
