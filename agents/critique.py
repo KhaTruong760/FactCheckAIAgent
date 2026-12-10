@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from graph.context import RunContext
 from graph.state import FactCheckState
-from llm import chat_model, load_prompt, usage_from
+from llm import AnswerWhenBudgetSpent, chat_model, load_prompt, usage_from
 from retrieval.index import EvidenceIndex
 from schemas import Claim, Evidence, Usage, Verdict
 from tools.retrieve_tool import make_retrieve_tool
@@ -108,7 +108,9 @@ def _judge_batch(claims: list[Claim], evidence: dict[str, Evidence], model_id: s
         system_prompt=load_prompt(PROMPT).format(max_tool_calls=max_tool_calls),
         response_format=ProviderStrategy(Judgements),  # native structured output, as in the planner
         middleware=[
-            # over budget, tool calls get an error back so the model judges with what it has
+            # budget spent: no more tools offered, so the next call is the verdict
+            AnswerWhenBudgetSpent(max_tool_calls),
+            # backstop for one message asking for several lookups past the budget: those get an error back
             ToolCallLimitMiddleware(run_limit=max_tool_calls),
             ModelCallLimitMiddleware(run_limit=max_tool_calls + 2),
             # the pages are in the first user message, so every lookup resends them; cache them

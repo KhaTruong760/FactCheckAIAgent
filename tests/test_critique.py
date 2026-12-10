@@ -61,12 +61,14 @@ class FakeToolModel(GenericFakeChatModel):
     the next AIMessage, so concurrent batches each get an answer for their own claims."""
     _respond: object = PrivateAttr()
     _calls: list = PrivateAttr(default_factory=list)
+    _tool_choices: list = PrivateAttr(default_factory=list)
 
     def __init__(self, respond):
         super().__init__(messages=iter(()))
         self._respond = respond
 
     def bind_tools(self, tools, **kwargs):
+        self._tool_choices.append(kwargs.get("tool_choice"))
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
@@ -76,6 +78,10 @@ class FakeToolModel(GenericFakeChatModel):
     @property
     def calls(self):
         return self._calls
+
+    @property
+    def tool_choices(self):
+        return self._tool_choices
 
 
 def _user_text(messages):
@@ -274,6 +280,24 @@ def test_tool_calls_over_the_limit_are_refused(fake_model):
     fake_model(respond)
     judge_claims([_claim("a")], EVIDENCE, "claude-haiku-4-5-20251001", max_tool_calls=1, rerank=False)
     assert respond.last.status == "error"
+
+
+NO_TOOLS = {"type": "none"}
+
+
+def test_spent_budget_forces_an_answer(fake_model):
+    """A model that would search forever gets tool use switched off once the budget is spent."""
+    def respond(messages):
+        if holder["model"].tool_choices[-1] == NO_TOOLS:
+            return _reply(Judgements(verdicts=[_judgement("a", label="UNSUPPORTED", evidence_id=None, quote="")]))
+        n = sum(isinstance(m, ToolMessage) for m in messages)
+        return _reply(tool_calls=[{"name": "retrieve", "args": {"query": "x"}, "id": f"t{n}", "type": "tool_call"}])
+    holder = fake_model(respond)
+
+    verdicts, _ = judge_claims([_claim("a")], EVIDENCE, "claude-haiku-4-5-20251001", max_tool_calls=2, rerank=False)
+    assert verdicts["a"].label == "UNSUPPORTED"
+    assert len(holder["model"].calls) == 3  # two lookups, then the verdict
+    assert holder["model"].tool_choices[-1] == NO_TOOLS and NO_TOOLS not in holder["model"].tool_choices[:-1]
 
 
 def test_refusal_raises(fake_model):

@@ -1,7 +1,7 @@
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from llm import chat_model, load_prompt, usage_from
+from llm import AnswerWhenBudgetSpent, chat_model, load_prompt, usage_from
 
 
 def _ai(input_tokens, output_tokens, model="claude-sonnet-5-5", cache_read=0, cache_write=0):
@@ -64,3 +64,25 @@ def test_effort_is_skipped_for_haiku():
 
 def test_planner_prompt_loads():
     assert "{max_sub_questions}" in load_prompt("planner_v1")
+
+
+class _Request:
+    """The two parts of ModelRequest that AnswerWhenBudgetSpent touches."""
+    def __init__(self, messages, model_settings=None):
+        self.messages, self.model_settings = messages, model_settings or {}
+
+    def override(self, **changes):
+        return _Request(changes.get("messages", self.messages), changes.get("model_settings", self.model_settings))
+
+
+def _tool_result(i):
+    return ToolMessage(content="result", tool_call_id=f"t{i}")
+
+
+@pytest.mark.parametrize("used, blocked", [(0, False), (1, False), (2, True), (3, True)])
+def test_tools_are_switched_off_once_the_budget_is_spent(used, blocked):
+    request = _Request([HumanMessage("q")] + [_tool_result(i) for i in range(used)], {"temperature": 0})
+    sent = AnswerWhenBudgetSpent(max_tool_calls=2).wrap_model_call(request, lambda r: r)
+    assert ("tool_choice" in sent.model_settings) == blocked
+    if blocked:
+        assert sent.model_settings == {"temperature": 0, "tool_choice": {"type": "none"}}

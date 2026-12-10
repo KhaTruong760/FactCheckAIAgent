@@ -44,13 +44,19 @@ class FakeToolModel(GenericFakeChatModel):
     caching) LangChain serializes the model, which would drain a public iterator field.
     """
     _script: list = PrivateAttr(default_factory=list)
+    _tool_choices: list = PrivateAttr(default_factory=list)
 
     def __init__(self, script):
         super().__init__(messages=iter(()))
         self._script = list(script)
 
     def bind_tools(self, tools, **kwargs):
+        self._tool_choices.append(kwargs.get("tool_choice"))
         return self
+
+    @property
+    def tool_choices(self):
+        return self._tool_choices
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         if not self._script:
@@ -85,7 +91,8 @@ def script(monkeypatch):
     def set_script(*messages):
         def factory(model_id, **kwargs):
             holder["model_id"], holder["kwargs"] = model_id, kwargs
-            return FakeToolModel(messages)
+            holder["model"] = FakeToolModel(messages)
+            return holder["model"]
         monkeypatch.setattr(researcher, "chat_model", factory)
         return holder
     return set_script
@@ -215,6 +222,15 @@ def test_no_structured_response_raises(script):
     script(*[_ai(tool_calls=[_fetch_call(URL, f"t{i}")]) for i in range(10)])
     with pytest.raises(ResearchFailed):
         research_agent(_task(), FakeRuntime(ctx))
+
+
+def test_spent_budget_switches_tools_off_for_the_answer(script):
+    ctx = RunContext(max_research_tool_calls=2)
+    holder = script(_ai(tool_calls=[_fetch_call(URL, "t1")]), _ai(tool_calls=[_fetch_call(URL, "t2")]),
+                    _answer(("The Eiffel Tower is 330 metres tall.", [URL])))
+    out = research_agent(_task(), FakeRuntime(ctx))
+    assert len(out["claims"]) == 1
+    assert holder["model"].tool_choices == [None, None, {"type": "none"}]
 
 
 def test_agent_turns_on_prompt_caching(script, monkeypatch):

@@ -1,4 +1,4 @@
-"""The only module that knows about Anthropic: model factory, prompts, usage/cost.
+"""The only module that knows about Anthropic: model factory, tool budget, prompts, usage/cost.
 
 Nodes ask for a model by ID and get back a LangChain chat model; if the provider
 or pricing changes, this is the one file to edit.
@@ -6,8 +6,9 @@ or pricing changes, this is the one file to edit.
 from pathlib import Path
 
 from dotenv import load_dotenv
+from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_anthropic import ChatAnthropic
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from schemas import Usage
 
@@ -35,6 +36,28 @@ def chat_model(model: str, effort: str | None = None, max_tokens: int = 16_000) 
         kwargs["output_config"] = {"effort": effort}
     # max_tokens covers thinking too, so leave generous headroom
     return ChatAnthropic(model=model, max_tokens=max_tokens, max_retries=3, **kwargs)
+
+
+class AnswerWhenBudgetSpent(AgentMiddleware):
+    """Once max_tool_calls tool calls have run, forbid tool use so the next model call must answer.
+
+    ToolCallLimitMiddleware only answers over-budget calls with an error, and a model
+    still hunting for something (e.g. a claim the page doesn't make) can keep retrying
+    until the model-call limit ends the run with no structured answer. tool_choice none
+    rather than dropping the tools: the API rejects tool results in a request that
+    defines no tools. It goes in model_settings because the agent ignores
+    request.tool_choice under ProviderStrategy.
+    """
+
+    def __init__(self, max_tool_calls: int):
+        super().__init__()
+        self.max_tool_calls = max_tool_calls
+
+    def wrap_model_call(self, request: ModelRequest, handler):
+        used = sum(isinstance(m, ToolMessage) for m in request.messages)
+        if used >= self.max_tool_calls:
+            request = request.override(model_settings={**request.model_settings, "tool_choice": {"type": "none"}})
+        return handler(request)
 
 
 def load_prompt(name: str) -> str:

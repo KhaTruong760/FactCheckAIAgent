@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from graph.context import RunContext
 from graph.state import ResearchTask
-from llm import chat_model, load_prompt, usage_from
+from llm import AnswerWhenBudgetSpent, chat_model, load_prompt, usage_from
 from retrieval.credibility import domain_score
 from retrieval.index import EvidenceIndex
 from schemas import Claim, Evidence
@@ -56,7 +56,9 @@ def research_agent(task: ResearchTask, runtime: Runtime[RunContext]) -> dict:
         ),
         response_format=ProviderStrategy(Findings),  # native structured output, as in the planner
         middleware=[
-            # over budget, tool calls get an error back so the model answers with what it has
+            # budget spent: no more tools offered, so the next call returns the findings
+            AnswerWhenBudgetSpent(ctx.max_research_tool_calls),
+            # backstop for one message asking for several calls past the budget: those get an error back
             ToolCallLimitMiddleware(run_limit=ctx.max_research_tool_calls),
             # hard backstop against a model that keeps calling tools anyway
             ModelCallLimitMiddleware(run_limit=ctx.max_research_tool_calls + 2),
