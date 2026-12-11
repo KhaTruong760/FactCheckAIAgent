@@ -25,6 +25,11 @@ PRICES = {
 }
 # Haiku 4.5 predates the `effort` parameter and rejects it.
 SUPPORTS_EFFORT = {"claude-opus-5-5", "claude-sonnet-5-5"}
+# Anthropic's server-side web search (runs on their side, billed $10 per 1,000 searches on top of
+# tokens). Its answers come back as text blocks carrying `citations`; only the eval baseline uses it.
+# The basic variant on purpose: the 20260209 one filters results in code execution, so the model
+# never sees them as citable sources and answers with markdown links and no `citations`.
+WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search"}
 
 
 def chat_model(model: str, effort: str | None = None, max_tokens: int = 16_000) -> ChatAnthropic:
