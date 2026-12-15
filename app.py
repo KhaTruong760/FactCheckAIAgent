@@ -30,9 +30,16 @@ from graph.trace import JsonlTrace
 from llm import PRICES
 from schemas import Claim, Evidence, Report, Usage
 
-REAL_NODES = {"plan": planner_agent, "research": research_agent, "critique": critic_agent, "write": writer_agent,
-              "audit": audit_agent}
+REAL_NODES = {
+    "plan": planner_agent, 
+    "research": research_agent, 
+    "critique": critic_agent, 
+    "write": writer_agent,
+    "audit": audit_agent
+}
+
 REQUIRED_KEYS = ("ANTHROPIC_API_KEY", "TAVILY_API_KEY")
+
 RATING_LABELS = {
     "TRUE": "True",
     "FALSE": "False",
@@ -172,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         max_rounds=args.max_rounds,
         max_cost_usd=args.max_cost,
     )
+    
     log = lambda msg: print(msg, file=sys.stderr, flush=True)
     mode = "claim" if args.claim else "topic"
     run_id = args.resume or args.run_id or uuid.uuid4().hex[:8]
