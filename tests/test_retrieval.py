@@ -63,6 +63,13 @@ def test_sentences_keep_their_punctuation_and_split_on_blank_lines():
         'He said "Yes."', "Then left.", "New paragraph without stop\nstill same"]
 
 
+def test_abbreviations_do_not_end_a_sentence():
+    text = "The U.S. National Park Service gives 4,135 miles. Dr. Smith met John F. Kennedy, i.e. the president. Done."
+    assert [text[s:e] for s, e in sentence_spans(text)] == [
+        "The U.S. National Park Service gives 4,135 miles.",
+        "Dr. Smith met John F. Kennedy, i.e. the president.", "Done."]
+
+
 def test_chunks_are_verbatim_substrings_with_overlap():
     text = " ".join(f"Sentence number {i} is here." for i in range(40))
     spans = chunk_spans(text, size=120, overlap=1)

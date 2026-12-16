@@ -56,6 +56,7 @@ def planner_agent(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
     }
 
 
+
 def to_sub_questions(texts: list[str], limit: int) -> list[SubQuestion]:
     """Clean the model's list (blanks, duplicates, over-long) and assign stable IDs."""
     seen, kept = set(), []

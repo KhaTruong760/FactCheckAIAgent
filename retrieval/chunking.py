@@ -13,12 +13,17 @@ OVERLAP_SENTENCES = 1  # repeat the last sentence so a fact split across a bound
 # a sentence ends at . ! ? followed by space and something that can start a sentence,
 # or at a blank line (paragraph break)
 _SENTENCE_END = re.compile(r"([.!?][\"')\]]?)\s+(?=[A-Z0-9\"'(\[])|\n\s*\n")
+# a full stop that ends one of these is not a sentence end: initialisms (U.S., e.g.),
+# name initials (John F. Kennedy) and titles (Dr. Smith)
+_ABBREVIATION = re.compile(r"(?:\b(?:[A-Za-z]\.){2,}|\b[A-Z]\.|\b(?:Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|vs)\.)$")
 
 
 def sentence_spans(text: str) -> list[tuple[int, int]]:
     """(start, end) of each sentence, whitespace trimmed."""
     spans, start = [], 0
     for m in _SENTENCE_END.finditer(text):
+        if m.group(1) == "." and _ABBREVIATION.search(text, start, m.end(1)):
+            continue
         end = m.end(1) if m.group(1) else m.start()  # keep the full stop (and closing quote) in the sentence
         spans.append((start, end))
         start = m.end()

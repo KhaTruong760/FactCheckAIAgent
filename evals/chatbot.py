@@ -102,8 +102,12 @@ def page_id(url: str) -> str:
     return hashlib.sha1(url.encode()).hexdigest()[:8]
 
 
-def sample(answers_path: Path, out: Path, n: int, seed: int, add: bool = False, fetch=fetch_page_content) -> None:
-    """Sample n cited sentences across answers, fetch their pages, write label-ready rows to out."""
+def sample(answers_path: Path, out: Path, n: int, seed: int, add: bool = False, fetch=fetch_page_content,
+           id_prefix: str = "bot-cit") -> None:
+    """Sample n cited sentences across answers, fetch their pages, write label-ready rows to out.
+
+    An answer's own saved `pages` (url -> page, as its author read them) are used before fetching.
+    """
     existing = read_rows(out) if out.exists() else []
     if existing and not add and any(r.get("label") for r in existing):
         raise SystemExit(f"{out} already has labels; use --add to sample new answers into it.")
@@ -114,7 +118,9 @@ def sample(answers_path: Path, out: Path, n: int, seed: int, add: bool = False, 
 
     pages: dict[str, dict | None] = {}  # url -> page, None if it couldn't be fetched
 
-    def page(url: str) -> dict | None:
+    def page(url: str, saved: dict) -> dict | None:
+        if url in saved:
+            return saved[url]
         if url not in pages:
             try:
                 p = fetch(url)
@@ -125,7 +131,8 @@ def sample(answers_path: Path, out: Path, n: int, seed: int, add: bool = False, 
         return pages[url]
 
     rng = random.Random(seed)
-    by_answer = [[{"stratum": "random", "run_id": a["id"], "topic": a["topic"], "text": s["text"], "urls": s["urls"]}
+    by_answer = [[{"stratum": "random", "run_id": a["id"], "topic": a["topic"], "text": s["text"], "urls": s["urls"],
+                   "saved": a.get("pages") or {}}
                   for s in a["sentences"] if s["urls"]] for a in answers]
     pools = [rng.sample(cands, len(cands)) for cands in by_answer if cands]
     rows, dropped = [], 0
@@ -134,14 +141,15 @@ def sample(answers_path: Path, out: Path, n: int, seed: int, add: bool = False, 
             if not pool or len(rows) >= n:
                 continue
             cand = pool.pop()
-            got = [page(u) for u in cand.pop("urls")]
+            saved = cand.pop("saved")
+            got = [page(u, saved) for u in cand.pop("urls")]
             if all(got):
                 rows.append(cand | {"evidence_ids": [p["id"] for p in got], "pages": got, "pipeline_label": None})
             else:
                 dropped += 1
     rng.shuffle(rows)
     for i, r in enumerate(rows, len(existing) + 1):
-        r.update(id=f"bot-cit-{i:03d}", label=None, evidence_id=None, quote="", certainty=None, note="")
+        r.update(id=f"{id_prefix}-{i:03d}", label=None, evidence_id=None, quote="", certainty=None, note="")
     write_rows(out, existing + rows)
     print(f"{len(answers)} new answers -> {len(rows)} rows of {n} asked ({dropped} dropped: a cited page "
           f"couldn't be fetched) in {out}; {len(existing)} existing rows kept")

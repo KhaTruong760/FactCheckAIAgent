@@ -4,6 +4,7 @@
     python -m evals.citations sample --add   # later: append rows from new runs, keeping existing labels
     python -m evals.citations label      # label the unlabelled rows, one at a time; resumable
     python -m evals.citations stats      # label counts and citation precision
+    python -m evals.citations report     # pipeline vs chatbot -> evals/results/citations_<date>.md
 
 Two strata, because the set serves two evals (see GUIDE.md beside the data):
     random   report sentences with a citation, sampled at random. Citation precision
@@ -23,6 +24,7 @@ import random
 import re
 import sqlite3
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
 from agents.audit import split_sentences
@@ -30,6 +32,7 @@ from agents.writer import CITATION
 from retrieval.chunking import sentence_spans
 
 OUT = Path(__file__).parent / "datasets" / "citations" / "citations.jsonl"
+RESULTS = Path(__file__).parent / "results"
 LABELS = {"s": "SUPPORTED", "p": "PARTIAL", "u": "UNSUPPORTED", "c": "CONTRADICTED"}
 EXCERPTS = 4  # page sentences shown per page; [f] opens the whole page
 STOPWORDS = set("that this with from were have been which their there about into than these those also more "
@@ -228,6 +231,100 @@ def stats(out: Path) -> None:
     print(f"unsure: {unsure}")
 
 
+# --- report ---
+
+def precision(rows: list[dict]) -> dict:
+    """Citation precision over labelled random-stratum rows, strict and with PARTIAL as supported."""
+    n = len(rows)
+    strict = sum(r["label"] == "SUPPORTED" for r in rows)
+    lenient = sum(r["label"] in ("SUPPORTED", "PARTIAL") for r in rows)
+    return {"n": n, "strict": strict / n if n else 0.0, "lenient": lenient / n if n else 0.0,
+            "strict_ci": wilson(strict, n), "lenient_ci": wilson(lenient, n),
+            "counts": Counter(r["label"] for r in rows)}
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson interval: stays sensible near 0 and 1, where our precisions sit."""
+    if not n:
+        return 0.0, 0.0
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * (p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5 / (1 + z * z / n)
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def report(paths: dict[str, Path], out: Path) -> None:
+    """Citation precision per system (name -> its rows file); missing files are skipped."""
+    systems = {name: read_rows(path) for name, path in paths.items() if path.exists()}
+    random_rows = {name: [r for r in rows if r["stratum"] == "random"] for name, rows in systems.items()}
+    labelled = {name: [r for r in rows if r["label"]] for name, rows in random_rows.items()}
+    # topics every system with labels has labels for, so a gap isn't just a topic-mix difference
+    shared = set.intersection(*({r["topic"] for r in rows} for rows in labelled.values() if rows))
+    overall = {name: precision(rows) for name, rows in labelled.items()}
+    matched = {name: precision([r for r in rows if r["topic"] in shared]) for name, rows in labelled.items()}
+
+    def row(name: str, p: dict) -> str:
+        if not p["n"]:
+            return f"| {name} | 0 | – | – |"
+        return (f"| {name} | {p['n']} | {p['strict']:.2f} ({p['strict_ci'][0]:.2f}–{p['strict_ci'][1]:.2f}) "
+                f"| {p['lenient']:.2f} ({p['lenient_ci'][0]:.2f}–{p['lenient_ci'][1]:.2f}) |")
+
+    header = ["| system | n | strict: SUPPORTED only | lenient: PARTIAL counted as supported |", "|---|---|---|---|"]
+    lines = [
+        f"# Citation precision, {date.today().isoformat()}",
+        "",
+        "Share of cited report sentences whose cited pages state the sentence, hand-labelled per "
+        "`evals/datasets/citations/GUIDE.md`. Random stratum only (the `flagged` stratum is for the Critic eval). "
+        "Brackets are 95% Wilson intervals.",
+        "",
+        "Random rows labelled: " + "; ".join(f"{name} (`{paths[name].name}`) {len(labelled[name])}/{len(rows)}"
+                                             for name, rows in random_rows.items()) + ".",
+        "",
+        f"## Same topics only ({len(shared)} topics every labelled system covers)",
+        "",
+        *header,
+        *(row(name, p) for name, p in matched.items()),
+        "",
+        "## All labelled rows",
+        "",
+        *header,
+        *(row(name, p) for name, p in overall.items()),
+        "",
+        "## Label counts (all labelled rows)",
+        "",
+        "| system | " + " | ".join(LABELS.values()) + " |",
+        "|---|" + "---|" * len(LABELS),
+        *(f"| {name} | " + " | ".join(str(p["counts"][lab]) for lab in LABELS.values()) + " |"
+          for name, p in overall.items()),
+        "",
+        "## Per topic (strict)",
+        "",
+        "| topic | " + " | ".join(f"{name} n | {name}" for name in systems) + " |",
+        "|---|" + "---|---|" * len(systems),
+    ]
+    for topic in sorted({r["topic"] for rows in random_rows.values() for r in rows}):
+        cells = []
+        for name in systems:
+            p = precision([r for r in labelled[name] if r["topic"] == topic])
+            cells += [str(p["n"]), f"{p['strict']:.2f}" if p["n"] else "–"]
+        lines.append(f"| {topic} | " + " | ".join(cells) + " |")
+
+    for name, rows in labelled.items():
+        misses = [r for r in rows if r["label"] != "SUPPORTED"]
+        lines += ["", f"## Not SUPPORTED: {name} ({len(misses)})", ""]
+        lines += [f"- {r['id']} {r['label']}: \"{_short(r['text'], 140)}\""
+                  + (f" Note: {_short(r['note'], 140)}" if r.get("note") else "") for r in misses]
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n")
+    print(f"wrote {out}")
+
+
+def _short(text: str, n: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[:n] + "..."
+
+
 # --- io ---
 
 def read_rows(path: Path) -> list[dict]:
@@ -255,12 +352,18 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--add", action="store_true", help="append rows from runs not in the file yet; keep labels")
     sub.add_parser("label", help="label unlabelled rows interactively")
     sub.add_parser("stats", help="label counts and citation precision")
+    r = sub.add_parser("report", help="pipeline vs chatbot citation precision -> evals/results/")
+    r.add_argument("--single-agent", type=Path, default=OUT.parent / "single_agent.jsonl")
+    r.add_argument("--chatbot", type=Path, default=OUT.parent / "chatbot.jsonl")
+    r.add_argument("--out", type=Path, default=RESULTS / f"citations_{date.today().isoformat()}.md")
     args = p.parse_args(argv)
 
     if args.cmd == "sample":
         sample(args.runs_dir, args.data, args.random, args.flagged, args.seed, args.add)
     elif args.cmd == "label":
         label(args.data)
+    elif args.cmd == "report":
+        report({"pipeline": args.data, "single agent": args.single_agent, "chatbot": args.chatbot}, args.out)
     else:
         stats(args.data)
     return 0
