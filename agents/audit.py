@@ -33,6 +33,9 @@ from retrieval.index import EvidenceIndex
 from schemas import Claim, Evidence, SentenceVerdict, Usage
 
 PASSAGES_PER_SENTENCE = 3
+# Plain BM25, no reranker (DECISIONS.md D7): an audited sentence repeats its source's wording,
+# which BM25 matches best of every config measured, and it skips a model call per sentence
+SEARCH_MODE = "bm25"
 NEEDS_EVIDENCE = {"SUPPORTED", "PARTIAL", "CONTRADICTED"}
 
 _LIST_MARKER = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
@@ -75,19 +78,23 @@ def audit_agent(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
     report = state["report"]
     if report is None or report.markdown == NO_CLAIMS_MARKDOWN:
         return {"sentence_verdicts": [], "usage": Usage()}  # the writer's fixed text states no facts
-    verdicts, usage = audit_report(report.markdown, state["claims"], state["evidence"], ctx.audit_model,
-                                   rerank=ctx.rerank)
+    verdicts, usage = audit_report(report.markdown, state["claims"], state["evidence"], ctx.audit_model)
     return {"sentence_verdicts": verdicts, "usage": usage}
 
 
 def audit_report(markdown: str, claims: dict[str, Claim | None], evidence: dict[str, Evidence],
-                 model_id: str, rerank: bool = True) -> tuple[list[SentenceVerdict], Usage]:
+                 model_id: str) -> tuple[list[SentenceVerdict], Usage]:
     """Label each sentence of a report against its cited pages. Usable without the graph."""
     texts = split_sentences(markdown)
     if not texts:
         return [], Usage()
-    sentences, passages = gather_passages(texts, claims, evidence, rerank)
+    sentences, passages = gather_passages(texts, claims, evidence)
+    return judge_sentences(sentences, passages, evidence, model_id)
 
+
+def judge_sentences(sentences: list[Sentence], passages: dict[str, Passage], evidence: dict[str, Evidence],
+                    model_id: str) -> tuple[list[SentenceVerdict], Usage]:
+    """One model call labelling every sentence against the passages gathered for it."""
     model = chat_model(model_id, effort="medium").with_structured_output(
         SentenceJudgements,
         method="json_schema",  # native structured output, as in the planner
@@ -126,7 +133,8 @@ def split_sentences(markdown: str) -> list[str]:
 
 
 def gather_passages(texts: list[str], claims: dict[str, Claim | None], evidence: dict[str, Evidence],
-                    rerank: bool = True, k: int = PASSAGES_PER_SENTENCE) -> tuple[list[Sentence], dict[str, Passage]]:
+                    k: int = PASSAGES_PER_SENTENCE, *, mode: str = SEARCH_MODE,
+                    rerank: bool = False) -> tuple[list[Sentence], dict[str, Passage]]:
     """For each sentence, the top passages from the pages its cited claims rest on.
 
     Passages are shared: one that matches several sentences is listed once.
@@ -140,7 +148,8 @@ def gather_passages(texts: list[str], claims: dict[str, Claim | None], evidence:
         page_ids = list(dict.fromkeys(eid for cid in claim_ids for eid in claims[cid].evidence_ids
                                       if eid in evidence))
         index.add_all(evidence[eid] for eid in page_ids)
-        hits = index.search(CITATION.sub("", text), k=k, rerank=rerank, evidence_ids=page_ids) if page_ids else []
+        hits = (index.search(CITATION.sub("", text), k=k, mode=mode, rerank=rerank, evidence_ids=page_ids)
+                if page_ids else [])
         passage_ids = []
         for hit in hits:
             pid = by_chunk.setdefault(hit.chunk.id, f"p{len(by_chunk) + 1}")

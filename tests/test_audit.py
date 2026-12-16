@@ -134,7 +134,7 @@ def test_empty_report_has_no_sentences():
 
 def test_passages_come_only_from_the_cited_pages():
     sentences, passages = gather_passages(["It is 330 metres tall [claim:a].", "It opened in 1958 [claim:b]."],
-                                          CLAIMS, EVIDENCE, rerank=False)
+                                          CLAIMS, EVIDENCE)
     assert [passages[p].evidence_id for p in sentences[0].passage_ids] == ["e1"]
     assert [passages[p].evidence_id for p in sentences[1].passage_ids] == ["e2"]  # not Tokyo's page
     assert sentences[0].claim_ids == ["a"]
@@ -142,14 +142,23 @@ def test_passages_come_only_from_the_cited_pages():
 
 def test_a_passage_shared_by_two_sentences_is_listed_once():
     sentences, passages = gather_passages(["It is 330 metres tall [claim:a].", "It has antennas [claim:a]."],
-                                          CLAIMS, EVIDENCE, rerank=False)
+                                          CLAIMS, EVIDENCE)
     assert sentences[0].passage_ids == sentences[1].passage_ids == ["p1"]
     assert len(passages) == 1
 
 
+def test_passages_are_found_by_bm25_without_loading_a_model(monkeypatch):
+    def no_model():
+        raise AssertionError("audit should search with plain BM25")
+    monkeypatch.setattr("retrieval.index.default_embedder", no_model)
+    monkeypatch.setattr("retrieval.index.default_reranker", no_model)
+    sentences, passages = gather_passages(["It is 330 metres tall [claim:a]."], CLAIMS, EVIDENCE)
+    assert [passages[p].evidence_id for p in sentences[0].passage_ids] == ["e1"]
+
+
 def test_uncited_and_tombstoned_citations_get_no_passages():
     sentences, passages = gather_passages(["No citation here.", "Gone [claim:gone].", "Unknown [claim:zz]."],
-                                          CLAIMS, EVIDENCE, rerank=False)
+                                          CLAIMS, EVIDENCE)
     assert all(s.claim_ids == [] and s.passage_ids == [] for s in sentences)
     assert passages == {}
 
@@ -221,7 +230,7 @@ def _state(markdown, claim_ids=("a",)):
 def test_audit_labels_each_sentence_with_one_call(fake_model):
     holder = fake_model(lambda text: _judgements(_j(0), _j(1, label="PARTIAL", passage_id="p2", quote=OPENED)))
     out = audit_agent(_state("It is 330 metres tall [claim:a]. It opened in March 1889 [claim:b]."),
-                      FakeRuntime(RunContext(audit_model="claude-sonnet-5-5", rerank=False)))
+                      FakeRuntime(RunContext(audit_model="claude-sonnet-5-5")))
 
     assert holder["model_id"] == "claude-sonnet-5-5" and holder["factory_calls"] == 1
     assert holder["model"].structured_kwargs["schema"] is SentenceJudgements
@@ -252,13 +261,13 @@ def test_report_without_sentences_skips_the_llm(fake_model):
 def test_refusal_raises(fake_model):
     fake_model(lambda text: {"raw": _raw(stop_reason="refusal"), "parsed": None, "parsing_error": None})
     with pytest.raises(AuditRefused):
-        audit_report("It is tall [claim:a].", CLAIMS, EVIDENCE, "claude-haiku-4-5-20251001", rerank=False)
+        audit_report("It is tall [claim:a].", CLAIMS, EVIDENCE, "claude-haiku-4-5-20251001")
 
 
 def test_parse_error_raises(fake_model):
     fake_model(lambda text: {"raw": _raw(), "parsed": None, "parsing_error": "bad json"})
     with pytest.raises(ValueError, match="unparseable"):
-        audit_report("It is tall [claim:a].", CLAIMS, EVIDENCE, "claude-haiku-4-5-20251001", rerank=False)
+        audit_report("It is tall [claim:a].", CLAIMS, EVIDENCE, "claude-haiku-4-5-20251001")
 
 
 # --- in the graph ---
