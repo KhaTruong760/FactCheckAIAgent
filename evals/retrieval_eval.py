@@ -1,10 +1,19 @@
-"""Retrieval eval: recall@1, recall@5 and MRR@10 on hand-made queries, per search config.
+"""Retrieval eval: recall@1, recall@5 and MRR@10 per search config and reranker.
 
-    python -m evals.retrieval_eval            # writes evals/results/retrieval_<date>.md
+    python -m evals.retrieval_eval            # hand-made set, writes evals/results/retrieval_<date>.md
+    python -m evals.retrieval_eval --data evals/datasets/retrieval_hard \\
+        --rerankers Xenova/ms-marco-MiniLM-L-12-v2 BAAI/bge-reranker-base   # reranker ablation (D3)
 
 A result counts as relevant if its chunk contains one of the query's answer
 strings, so the labels don't depend on chunk boundaries and survive changes to
-the chunker. Uses the real local models (downloaded on first run).
+the chunker. Queries from `evals.retrieval_set` also carry the gold quote's
+character span on its page; a chunk covering at least half of that span counts
+too, since a long quote can be cut across two chunks.
+
+--scope topic (the default) searches only the pages cited for the query's topic,
+like a real run's index; --scope all searches the whole corpus. The hand-made set
+has no topics, so it always searches everything. Uses the real local models
+(downloaded on first run).
 """
 import argparse
 import json
@@ -12,94 +21,179 @@ import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from agents.ground_check import quote_matches
 from evals.metrics import mean, recall_at_k, reciprocal_rank
 from retrieval.credibility import domain_score
-from retrieval.index import EvidenceIndex
-from retrieval.models import EMBED_MODEL, RERANK_MODEL, default_embedder, default_reranker
+from retrieval.index import Chunk, EvidenceIndex
+from retrieval.models import EMBED_MODEL, RERANK_MODEL, FastReranker, Reranker, default_embedder
 from schemas import Evidence
 
 DATA = Path(__file__).parent / "datasets" / "retrieval"
 RESULTS = Path(__file__).parent / "results"
+SPAN_OVERLAP = 0.5  # share of the gold span a chunk must cover to count as relevant
 
-# (name, search mode, rerank)
-CONFIGS = [
-    ("bm25", "bm25", False),
-    ("dense", "dense", False),
-    ("hybrid", "hybrid", False),
-    ("bm25 + rerank", "bm25", True),
-    ("hybrid + rerank", "hybrid", True),
-]
+# (name, search mode); then one "hybrid + <reranker>" config per --rerankers entry
+BASE_CONFIGS = [("bm25", "bm25"), ("dense", "dense"), ("hybrid", "hybrid")]
+
+
+class SwitchableReranker:
+    """Lets one index (chunked and embedded once) be searched with each reranker in turn."""
+    def __init__(self):
+        self.current: Reranker | None = None
+
+    def score(self, query: str, passages: list[str]) -> list[float]:
+        return self.current.score(query, passages)
 
 
 def load_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def build_index(corpus: list[dict]) -> EvidenceIndex:
+def build_index(corpus: list[dict], reranker: Reranker) -> EvidenceIndex:
     now = datetime.now(timezone.utc)
-    return EvidenceIndex(default_embedder(), default_reranker()).add_all(
+    return EvidenceIndex(default_embedder(), reranker).add_all(
         Evidence(id=d["id"], url=d["url"], title=d["title"], published_at=None, retrieved_at=now,
                  text=d["text"], domain_score=domain_score(d["url"]))
         for d in corpus
     )
 
 
-def is_relevant(text: str, answers: list[str]) -> bool:
-    return any(a.lower() in text.lower() for a in answers)
+def is_relevant(chunk: Chunk, q: dict) -> bool:
+    if "span" not in q:  # hand-made set: short answer strings, matched exactly
+        return any(a.lower() in chunk.text.lower() for a in q["answers"])
+    start, end = q["span"]
+    if chunk.evidence_id == q["evidence_id"]:
+        covered = min(end, chunk.end) - max(start, chunk.start)
+        if covered >= SPAN_OVERLAP * (end - start):
+            return True
+    # the same passage on a page kept in place of a near-duplicate of the gold page
+    return any(len(a) <= len(chunk.text) and quote_matches(a, chunk.text) for a in q["answers"])
 
 
-def evaluate(index: EvidenceIndex, queries: list[dict], mode: str, rerank: bool) -> dict:
-    r1, r5, rr, latencies, misses = [], [], [], [], []
+def scope_of(q: dict, pages_by_topic: dict[str, list[str]], scope: str) -> list[str] | None:
+    """Evidence ids to search for q, or None for the whole index."""
+    if scope == "all" or "topic" not in q:
+        return None
+    return pages_by_topic[q["topic"]]
+
+
+def reachable(index: EvidenceIndex, queries: list[dict], pages_by_topic: dict[str, list[str]],
+              scope: str) -> tuple[list[dict], list[dict]]:
+    """Split queries into those with a relevant chunk in their search scope and those without
+    (e.g. the gold chunk was dropped as a near-duplicate of a chunk on another topic's page)."""
+    chunks = index.chunks()
+    ok, dropped = [], []
+    for q in queries:
+        allowed = scope_of(q, pages_by_topic, scope)
+        pool = chunks if allowed is None else [c for c in chunks if c.evidence_id in set(allowed)]
+        (ok if any(is_relevant(c, q) for c in pool) else dropped).append(q)
+    return ok, dropped
+
+
+def evaluate(index: EvidenceIndex, queries: list[dict], pages_by_topic: dict[str, list[str]],
+             scope: str, mode: str, rerank: bool) -> list[dict]:
+    """One record per query: r1, r5, rr, latency (s), and the top chunk if it was wrong."""
+    records = []
     for q in queries:
         start = time.perf_counter()
-        hits = index.search(q["query"], k=10, mode=mode, rerank=rerank)
-        latencies.append(time.perf_counter() - start)
-        rel = [is_relevant(h.chunk.text, q["answers"]) for h in hits]
-        r1.append(recall_at_k(rel, 1))
-        r5.append(recall_at_k(rel, 5))
-        rr.append(reciprocal_rank(rel, 10))
-        if not rel[:1] or not rel[0]:
-            top = hits[0].chunk.text[:90].replace("\n", " ") if hits else "(nothing)"
-            misses.append((q["id"], q["query"], rr[-1], top))
-    latencies.sort()
-    return {"recall@1": mean(r1), "recall@5": mean(r5), "mrr@10": mean(rr),
-            "p50_ms": 1000 * latencies[len(latencies) // 2], "misses": misses}
+        hits = index.search(q["query"], k=10, mode=mode, rerank=rerank,
+                            evidence_ids=scope_of(q, pages_by_topic, scope))
+        latency = time.perf_counter() - start
+        rel = [is_relevant(h.chunk, q) for h in hits]
+        top = hits[0].chunk.text[:90].replace("\n", " ") if hits else "(nothing)"
+        records.append({"q": q, "r1": recall_at_k(rel, 1), "r5": recall_at_k(rel, 5),
+                        "rr": reciprocal_rank(rel, 10), "latency": latency,
+                        "miss": None if rel[:1] == [True] else top})
+    return records
 
 
-def render(results: dict[str, dict], n_queries: int, n_chunks: int) -> str:
+def summarize(records: list[dict]) -> dict:
+    latencies = sorted(r["latency"] for r in records)
+    return {"n": len(records), "recall@1": mean([r["r1"] for r in records]),
+            "recall@5": mean([r["r5"] for r in records]), "mrr@10": mean([r["rr"] for r in records]),
+            "p50_ms": 1000 * latencies[len(latencies) // 2] if latencies else 0.0}
+
+
+def render(results: dict[str, list[dict]], data: Path, scope: str, n_chunks: int,
+           rerankers: list[str], dropped: list[dict]) -> str:
+    n_queries = len(next(iter(results.values())))
     lines = [
         f"# Retrieval eval, {date.today().isoformat()}",
         "",
-        f"{n_queries} queries over {n_chunks} chunks (`evals/datasets/retrieval`). "
-        f"Embedder `{EMBED_MODEL}`, reranker `{RERANK_MODEL}`.",
-        "",
-        "| config | recall@1 | recall@5 | MRR@10 | p50 latency |",
-        "|---|---|---|---|---|",
+        f"{n_queries} queries over {n_chunks} chunks (`{data}`), scope `{scope}`. "
+        f"Embedder `{EMBED_MODEL}`, rerankers {', '.join(f'`{r}`' for r in rerankers)}.",
     ]
-    for name, r in results.items():
-        lines.append(f"| {name} | {r['recall@1']:.2f} | {r['recall@5']:.2f} | {r['mrr@10']:.3f} "
-                     f"| {r['p50_ms']:.0f} ms |")
+    if dropped:
+        lines.append(f"{len(dropped)} queries dropped: no relevant chunk in their search scope after "
+                     f"de-duplication ({', '.join(q['id'] for q in dropped)}).")
+    lines += ["", "| config | recall@1 | recall@5 | MRR@10 | p50 latency |", "|---|---|---|---|---|"]
+    for name, recs in results.items():
+        s = summarize(recs)
+        lines.append(f"| {name} | {s['recall@1']:.2f} | {s['recall@5']:.2f} | {s['mrr@10']:.3f} "
+                     f"| {s['p50_ms']:.0f} ms |")
+
+    first = next(iter(results.values()))
+    sources = sorted({r["q"]["source"] for r in first if "source" in r["q"]})
+    if len(sources) > 1:  # so one system's citation style can't carry the average
+        counts = {s: sum(r["q"].get("source") == s for r in first) for s in sources}
+        lines += ["", "## Per source (MRR@10)", "",
+                  "| config | " + " | ".join(f"{s} (n={counts[s]})" for s in sources) + " |",
+                  "|---|" + "---|" * len(sources)]
+        for name, recs in results.items():
+            cells = [summarize([r for r in recs if r["q"].get("source") == s])["mrr@10"] for s in sources]
+            lines.append(f"| {name} | " + " | ".join(f"{c:.3f}" for c in cells) + " |")
+
     lines += ["", "## Queries where the top result was wrong", ""]
-    for name, r in results.items():
-        if r["misses"]:
-            lines.append(f"**{name}**")
-            lines += [f"- {qid} (RR {score:.2f}) \"{query}\" -> top: \"{top}...\""
-                      for qid, query, score, top in r["misses"]]
-            lines.append("")
+    for name, recs in results.items():
+        misses = [r for r in recs if r["miss"] is not None]
+        if misses:
+            lines.append(f"<details><summary><b>{name}</b> ({len(misses)})</summary>\n")
+            lines += [f"- {r['q']['id']} (RR {r['rr']:.2f}) \"{r['q']['query'][:120]}\" -> top: \"{r['miss']}...\""
+                      for r in misses]
+            lines.append("\n</details>\n")
     return "\n".join(lines) + "\n"
+
+
+def short_name(model: str) -> str:
+    return model.split("/")[-1]
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--out", type=Path, default=RESULTS / f"retrieval_{date.today().isoformat()}.md")
+    p.add_argument("--data", type=Path, default=DATA, help="directory with corpus.jsonl and queries.jsonl")
+    p.add_argument("--rerankers", nargs="+", default=[RERANK_MODEL], help="fastembed cross-encoder names")
+    p.add_argument("--scope", choices=["topic", "all"], default="topic")
+    p.add_argument("--limit", type=int, default=None, help="only the first N queries")
+    p.add_argument("--out", type=Path, default=None)
     args = p.parse_args(argv)
+    if args.out is None:
+        stem = "retrieval" if args.data == DATA else args.data.name
+        args.out = RESULTS / f"{stem}_{date.today().isoformat()}.md"
 
-    corpus, queries = load_jsonl(DATA / "corpus.jsonl"), load_jsonl(DATA / "queries.jsonl")
-    index = build_index(corpus)
-    index.search("warm up", rerank=True)  # load both models before timing anything
-    results = {name: evaluate(index, queries, mode, rerank) for name, mode, rerank in CONFIGS}
+    corpus, queries = load_jsonl(args.data / "corpus.jsonl"), load_jsonl(args.data / "queries.jsonl")
+    queries = queries[:args.limit]
+    pages_by_topic: dict[str, list[str]] = {}
+    for d in corpus:
+        for t in d.get("topics", []):
+            pages_by_topic.setdefault(t, []).append(d["id"])
 
-    report = render(results, len(queries), len(index))
+    switch = SwitchableReranker()
+    index = build_index(corpus, switch)
+    queries, dropped = reachable(index, queries, pages_by_topic, args.scope)
+    index.search("warm up", mode="dense", rerank=False)  # embed every chunk before timing anything
+
+    results: dict[str, list[dict]] = {}
+    for name, mode in BASE_CONFIGS:
+        results[name] = evaluate(index, queries, pages_by_topic, args.scope, mode, rerank=False)
+        print(f"{name}: {summarize(results[name])}")
+    for model in args.rerankers:
+        switch.current = FastReranker(model)
+        index.search("warm up", rerank=True)  # load the model (and embed every chunk) before timing
+        name = f"hybrid + {short_name(model)}"
+        results[name] = evaluate(index, queries, pages_by_topic, args.scope, "hybrid", rerank=True)
+        print(f"{name}: {summarize(results[name])}")
+
+    report = render(results, args.data, args.scope, len(index), args.rerankers, dropped)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report)
     print(report)

@@ -88,6 +88,11 @@ class EvidenceIndex:
     def __len__(self) -> int:
         return len(self._chunks)
 
+    def chunks(self) -> list[Chunk]:
+        """Every chunk kept after de-duplication."""
+        with self._lock:
+            return list(self._chunks.values())
+
     def add(self, ev: Evidence) -> None:
         """Index a page. Adding the same evidence id again is a no-op."""
         with self._lock:
