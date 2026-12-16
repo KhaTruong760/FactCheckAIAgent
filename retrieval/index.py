@@ -124,9 +124,10 @@ class EvidenceIndex:
         return self
 
     def search(self, query: str, k: int = 5, *, rerank: bool = True, mode: str = "hybrid",
-               evidence_ids: Iterable[str] | None = None) -> list[Hit]:
+               evidence_ids: Iterable[str] | None = None, bm25_weight: float = 1.0) -> list[Hit]:
         """Top-k chunks for `query`. mode is "hybrid", "bm25" or "dense" (the last two for ablations).
-        evidence_ids limits the search to those pages (or the copies kept in their place)."""
+        evidence_ids limits the search to those pages (or the copies kept in their place).
+        bm25_weight scales BM25's vote against dense's (1.0) in hybrid fusion."""
         if mode not in ("hybrid", "bm25", "dense"):
             raise ValueError(f"Unknown search mode {mode!r}")
         with self._lock:
@@ -134,12 +135,14 @@ class EvidenceIndex:
             ids = [cid for cid, c in self._chunks.items() if allowed is None or c.evidence_id in allowed]
             if not ids or not query.strip():
                 return []
-            rankings = []
+            rankings, weights = [], []
             if mode in ("hybrid", "bm25"):
                 rankings.append(self._bm25_ranking(query, ids))
+                weights.append(bm25_weight)
             if mode in ("hybrid", "dense"):
                 rankings.append(self._dense_ranking(query, ids))
-            fused = reciprocal_rank_fusion(rankings)[:CANDIDATES]
+                weights.append(1.0)
+            fused = reciprocal_rank_fusion(rankings, weights=weights)[:CANDIDATES]
             hits = [Hit(self._chunks[cid], score) for cid, score in fused]
         if rerank and hits:
             scores = (self._reranker or default_reranker()).score(query, [h.chunk.text for h in hits])
@@ -205,12 +208,13 @@ def _mark_copies(chunks: list[Chunk], copy_shingles: frozenset, urls: list[str])
             c.also_in += [u for u in urls if u not in c.also_in and u != c.url]
 
 
-def reciprocal_rank_fusion(rankings: list[list[str]], k: int = RRF_K) -> list[tuple[str, float]]:
-    """Combine ranked lists: each item scores sum(1 / (k + rank)). Best first."""
+def reciprocal_rank_fusion(rankings: list[list[str]], k: int = RRF_K,
+                           weights: list[float] | None = None) -> list[tuple[str, float]]:
+    """Combine ranked lists: each item scores sum(weight / (k + rank)), weights default 1. Best first."""
     scores: dict[str, float] = {}
-    for ranking in rankings:
+    for ranking, weight in zip(rankings, weights or [1.0] * len(rankings)):
         for rank, item in enumerate(ranking, 1):
-            scores[item] = scores.get(item, 0.0) + 1.0 / (k + rank)
+            scores[item] = scores.get(item, 0.0) + weight / (k + rank)
     return sorted(scores.items(), key=lambda p: -p[1])
 
 

@@ -166,6 +166,11 @@ def test_rrf_rewards_items_ranked_well_by_both_lists():
     assert [item for item, _ in fused][0] == "b"
 
 
+def test_rrf_weight_lets_one_list_outvote_the_other():
+    fused = reciprocal_rank_fusion([["a", "b"], ["b", "a"]], weights=[2.0, 1.0])
+    assert [item for item, _ in fused][0] == "a"
+
+
 def test_search_finds_the_right_page_in_every_mode():
     index = _index(chunk_chars=120).add_all([_ev("e", EIFFEL), _ev("t", TOKYO)])
     for mode in ("bm25", "dense", "hybrid"):

@@ -3,6 +3,8 @@
     python -m evals.retrieval_eval            # hand-made set, writes evals/results/retrieval_<date>.md
     python -m evals.retrieval_eval --data evals/datasets/retrieval_hard \\
         --rerankers Xenova/ms-marco-MiniLM-L-12-v2 BAAI/bge-reranker-base   # reranker ablation (D3)
+    python -m evals.retrieval_eval --data evals/datasets/retrieval_hard \
+        --embedder BAAI/bge-base-en-v1.5 --bm25-weights 2 3       # embedder and fusion-weight ablations
 
 A result counts as relevant if its chunk contains one of the query's answer
 strings, so the labels don't depend on chunk boundaries and survive changes to
@@ -25,15 +27,17 @@ from agents.ground_check import quote_matches
 from evals.metrics import mean, recall_at_k, reciprocal_rank
 from retrieval.credibility import domain_score
 from retrieval.index import Chunk, EvidenceIndex
-from retrieval.models import EMBED_MODEL, RERANK_MODEL, FastReranker, Reranker, default_embedder
+from retrieval.models import EMBED_MODEL, RERANK_MODEL, FastEmbedder, FastReranker, Reranker
 from schemas import Evidence
 
 DATA = Path(__file__).parent / "datasets" / "retrieval"
 RESULTS = Path(__file__).parent / "results"
 SPAN_OVERLAP = 0.5  # share of the gold span a chunk must cover to count as relevant
 
-# (name, search mode); then one "hybrid + <reranker>" config per --rerankers entry
+# (name, search mode); then one "hybrid (bm25 x<w>)" config per --bm25-weights entry,
+# and "bm25 + <reranker>" and "hybrid + <reranker>" per --rerankers entry
 BASE_CONFIGS = [("bm25", "bm25"), ("dense", "dense"), ("hybrid", "hybrid")]
+RERANKED_MODES = ["bm25", "hybrid"]
 
 
 class SwitchableReranker:
@@ -49,9 +53,9 @@ def load_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def build_index(corpus: list[dict], reranker: Reranker) -> EvidenceIndex:
+def build_index(corpus: list[dict], reranker: Reranker, embedder: str = EMBED_MODEL) -> EvidenceIndex:
     now = datetime.now(timezone.utc)
-    return EvidenceIndex(default_embedder(), reranker).add_all(
+    return EvidenceIndex(FastEmbedder(embedder), reranker).add_all(
         Evidence(id=d["id"], url=d["url"], title=d["title"], published_at=None, retrieved_at=now,
                  text=d["text"], domain_score=domain_score(d["url"]))
         for d in corpus
@@ -91,12 +95,12 @@ def reachable(index: EvidenceIndex, queries: list[dict], pages_by_topic: dict[st
 
 
 def evaluate(index: EvidenceIndex, queries: list[dict], pages_by_topic: dict[str, list[str]],
-             scope: str, mode: str, rerank: bool) -> list[dict]:
+             scope: str, mode: str, rerank: bool, bm25_weight: float = 1.0) -> list[dict]:
     """One record per query: r1, r5, rr, latency (s), and the top chunk if it was wrong."""
     records = []
     for q in queries:
         start = time.perf_counter()
-        hits = index.search(q["query"], k=10, mode=mode, rerank=rerank,
+        hits = index.search(q["query"], k=10, mode=mode, rerank=rerank, bm25_weight=bm25_weight,
                             evidence_ids=scope_of(q, pages_by_topic, scope))
         latency = time.perf_counter() - start
         rel = [is_relevant(h.chunk, q) for h in hits]
@@ -115,13 +119,13 @@ def summarize(records: list[dict]) -> dict:
 
 
 def render(results: dict[str, list[dict]], data: Path, scope: str, n_chunks: int,
-           rerankers: list[str], dropped: list[dict]) -> str:
+           rerankers: list[str], dropped: list[dict], embedder: str = EMBED_MODEL) -> str:
     n_queries = len(next(iter(results.values())))
     lines = [
         f"# Retrieval eval, {date.today().isoformat()}",
         "",
         f"{n_queries} queries over {n_chunks} chunks (`{data}`), scope `{scope}`. "
-        f"Embedder `{EMBED_MODEL}`, rerankers {', '.join(f'`{r}`' for r in rerankers)}.",
+        f"Embedder `{embedder}`, rerankers {', '.join(f'`{r}`' for r in rerankers)}.",
     ]
     if dropped:
         lines.append(f"{len(dropped)} queries dropped: no relevant chunk in their search scope after "
@@ -162,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--data", type=Path, default=DATA, help="directory with corpus.jsonl and queries.jsonl")
     p.add_argument("--rerankers", nargs="+", default=[RERANK_MODEL], help="fastembed cross-encoder names")
+    p.add_argument("--embedder", default=EMBED_MODEL, help="fastembed embedding model name")
+    p.add_argument("--bm25-weights", nargs="*", type=float, default=[],
+                   help="extra unreranked hybrid configs with BM25's fusion vote scaled by each weight")
     p.add_argument("--scope", choices=["topic", "all"], default="topic")
     p.add_argument("--limit", type=int, default=None, help="only the first N queries")
     p.add_argument("--out", type=Path, default=None)
@@ -178,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
             pages_by_topic.setdefault(t, []).append(d["id"])
 
     switch = SwitchableReranker()
-    index = build_index(corpus, switch)
+    index = build_index(corpus, switch, args.embedder)
     queries, dropped = reachable(index, queries, pages_by_topic, args.scope)
     index.search("warm up", mode="dense", rerank=False)  # embed every chunk before timing anything
 
@@ -186,14 +193,19 @@ def main(argv: list[str] | None = None) -> int:
     for name, mode in BASE_CONFIGS:
         results[name] = evaluate(index, queries, pages_by_topic, args.scope, mode, rerank=False)
         print(f"{name}: {summarize(results[name])}")
+    for w in args.bm25_weights:
+        name = f"hybrid (bm25 x{w:g})"
+        results[name] = evaluate(index, queries, pages_by_topic, args.scope, "hybrid", rerank=False, bm25_weight=w)
+        print(f"{name}: {summarize(results[name])}")
     for model in args.rerankers:
         switch.current = FastReranker(model)
         index.search("warm up", rerank=True)  # load the model (and embed every chunk) before timing
-        name = f"hybrid + {short_name(model)}"
-        results[name] = evaluate(index, queries, pages_by_topic, args.scope, "hybrid", rerank=True)
-        print(f"{name}: {summarize(results[name])}")
+        for mode in RERANKED_MODES:
+            name = f"{mode} + {short_name(model)}"
+            results[name] = evaluate(index, queries, pages_by_topic, args.scope, mode, rerank=True)
+            print(f"{name}: {summarize(results[name])}")
 
-    report = render(results, args.data, args.scope, len(index), args.rerankers, dropped)
+    report = render(results, args.data, args.scope, len(index), args.rerankers, dropped, args.embedder)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report)
     print(report)
