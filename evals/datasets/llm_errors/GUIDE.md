@@ -49,6 +49,9 @@ is it true, as of the answer's `asked_at` date? Look it up; don't trust memory.
 Add a new ruling here the first time a new kind of case comes up, and stick to it.
 
 ## Process
+- `suggest` shows a dimmed model suggestion (label, facts, URL, quote) under each sentence. It is
+  a lead, not a label: open the URL, find the quote, and check every fact it didn't list. Its
+  CORRECT is the one to distrust most: an error it missed is an error the gold set loses.
 - Answers are shown in full with the current sentence highlighted, so context is visible.
 - After the first 5 answers, re-read them and fix the rulings before going on.
 - Sittings of ~10 answers; fact-checking is slower than citation labelling.

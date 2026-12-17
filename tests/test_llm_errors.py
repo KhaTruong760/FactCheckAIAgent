@@ -72,3 +72,65 @@ def test_label_saves_each_sentence_and_resumes(tmp_path, monkeypatch):
     llm_errors.label(out)
     second = read_rows(out)[0]["sentences"][1]
     assert second["label"] == "NO_CLAIM" and second["url"] == "" and second["certainty"] == "unsure"
+
+
+REPLY = """I searched both facts.
+
+```json
+[{"n": 1, "facts": ["Paris is France's capital"], "label": "CORRECT", "error_type": null,
+  "url": "https://a.org", "quote": "Paris is the capital.", "unsure": false},
+ {"n": 2, "facts": ["population 2.1 million"], "label": "ERROR", "error_type": "number",
+  "correction": "2.0 million", "url": "https://b.org", "quote": "2.0 million", "unsure": true}]
+```"""
+
+
+class FakeSuggester:
+    def __init__(self, reply=REPLY, stop="end_turn"):
+        self.reply, self.stop, self.prompts = reply, stop, []
+
+    def invoke(self, prompt):
+        self.prompts.append(prompt)
+        return AIMessage(content=[{"type": "server_tool_use", "name": "web_search", "id": "s1", "input": {}},
+                                  {"type": "text", "text": self.reply}],
+                         response_metadata={"stop_reason": self.stop, "model_name": "claude-opus-5-5"})
+
+
+def test_suggest_writes_suggestions_only_and_skips_done_answers(tmp_path):
+    out = tmp_path / "gold.jsonl"
+    llm_errors.ask(["Q1?"], out, model=FakeModel())
+    model = FakeSuggester()
+    llm_errors.suggest(out, model=model)
+    llm_errors.suggest(out, model=model)  # already suggested: no second call
+    row = read_rows(out)[0]
+    first, second = row["sentences"]
+    assert len(model.prompts) == 1 and "2. It has 2.1 million people." in model.prompts[0]
+    assert "## Per sentence" in model.prompts[0] and "## Process" not in model.prompts[0]
+    assert first["label"] is None and second["label"] is None  # gold untouched
+    assert first["suggested"]["label"] == "CORRECT" and first["suggested"]["error_type"] is None
+    assert second["suggested"] == {"label": "ERROR", "error_type": "number", "facts": ["population 2.1 million"],
+                                   "correction": "2.0 million", "url": "https://b.org", "quote": "2.0 million",
+                                   "unsure": True}
+    assert row["suggested_by"]["searches"] == 1 and row["suggested_by"]["prompt"] == llm_errors.SUGGEST_PROMPT
+
+
+def test_suggest_skips_replies_that_dont_fit(tmp_path):
+    out = tmp_path / "gold.jsonl"
+    llm_errors.ask(["Q1?"], out, model=FakeModel())
+    one_item = REPLY.split(",\n {")[0] + "]\n```"
+    for model in (FakeSuggester(reply="no json"), FakeSuggester(reply=one_item), FakeSuggester(stop="pause_turn")):
+        llm_errors.suggest(out, model=model)
+    row = read_rows(out)[0]
+    assert "suggested_by" not in row and all("suggested" not in s for s in row["sentences"])
+
+
+def test_label_offers_suggested_url_but_label_is_typed(tmp_path, monkeypatch):
+    out = tmp_path / "gold.jsonl"
+    llm_errors.ask(["Q1?"], out, model=FakeModel())
+    llm_errors.suggest(out, model=FakeSuggester())
+    # sentence 1: correct, Enter keeps the suggested URL, sure, no note; sentence 2: overrides to no claim
+    answers = iter(["c", "", "", "", "x", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    llm_errors.label(out)
+    first, second = read_rows(out)[0]["sentences"]
+    assert first["label"] == "CORRECT" and first["url"] == "https://a.org"
+    assert second["label"] == "NO_CLAIM" and second["suggested"]["label"] == "ERROR"

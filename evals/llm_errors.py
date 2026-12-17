@@ -3,6 +3,7 @@
     python -m evals.llm_errors ask                   # closed-book answers to every question in questions.txt not asked yet
     python -m evals.llm_errors ask --model claude-sonnet-5-5   # or with another model
     python -m evals.llm_errors import evals/datasets/chatbot_answers.jsonl   # add answers from another system
+    python -m evals.llm_errors suggest               # a stronger model with web search proposes labels + sources
     python -m evals.llm_errors label                 # label every sentence of unlabelled answers; resumable
     python -m evals.llm_errors stats                 # label counts and error rate per source
 
@@ -13,20 +14,33 @@ Closed-book answers (no search) are the main source because that's where models 
 errors naturally; the model is never told to make mistakes. Imported answers from the
 search-enabled chatbot are mostly correct, so they measure false flags on realistic text.
 Labelling rules are in GUIDE.md beside the data.
+
+`suggest` only writes a `suggested` record next to each sentence; the label fields are written by
+`label` alone, so every gold label is a human decision. A model's labels as gold would share the
+pipeline's blind spots and inflate its Week 8 recall: errors both miss would never be in the set.
+`stats` reports how often the human overrode the suggestions.
 """
 import argparse
+import json
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
 from evals.chatbot import cited_sentences
 from evals.citations import ask as prompt, read_rows, write_rows
-from llm import chat_model, usage_from
+from llm import WEB_SEARCH, chat_model, load_prompt, usage_from
 
 DIR = Path(__file__).parent / "datasets" / "llm_errors"
 OUT = DIR / "llm_errors_gold.jsonl"
 QUESTIONS = DIR / "questions.txt"
+GUIDE = DIR / "GUIDE.md"
 MODEL = "claude-haiku-4-5-20251001"
+# Not the model that wrote the answers, so the suggester doesn't share their mistakes.
+SUGGEST_MODEL = "claude-opus-5-5"
+SUGGEST_PROMPT = "llm_errors_suggest_v1"
+MAX_SEARCHES = 10  # per answer of 5-8 sentences
+JSON_BLOCK = re.compile(r"```json\s*(.*?)```", re.S)
 # Short, fact-dense prose: every sentence has to be checked by hand, so length is labelling time.
 INSTRUCTION = ("Answer in one paragraph of 5 to 8 sentences of plain prose, no headings or lists. "
                "Be specific: include names, dates and numbers.")
@@ -96,6 +110,76 @@ def import_answers(answers: Path, out: Path, source: str) -> None:
     print(f"imported {added} answers from {answers} as source={source!r}; {len(rows)} answers in {out}")
 
 
+# --- suggest ---
+
+def suggest_prompt(row: dict) -> str:
+    """The suggest prompt with GUIDE.md's labelling rules (not its process notes) and one numbered answer."""
+    rules = "## Per sentence" + GUIDE.read_text().split("## Per sentence", 1)[1].split("## Process", 1)[0].rstrip()
+    numbered = "\n".join(f"{i}. {s['text']}" for i, s in enumerate(row["sentences"], 1))
+    return (load_prompt(SUGGEST_PROMPT).replace("{guide}", rules)
+            + f"\n\nAnswer date: {row['asked_at'][:10]}\nQuestion: {row['question']}\n\n"
+            f"Full answer, for context:\n{row['answer']}\n\nSentences to label:\n{numbered}")
+
+
+def parse_suggestions(text: str, n: int) -> list[dict]:
+    """One suggestion per sentence from the reply's last ```json block; raises ValueError if it doesn't fit."""
+    blocks = JSON_BLOCK.findall(text)
+    if not blocks:
+        raise ValueError("no ```json block in the reply")
+    items = json.loads(blocks[-1])
+    if [it.get("n") for it in items] != list(range(1, n + 1)):
+        raise ValueError(f"expected sentences 1..{n}, got {[it.get('n') for it in items]}")
+    out = []
+    for it in items:
+        lab = it.get("label")
+        if lab not in LABELS.values():
+            raise ValueError(f"sentence {it['n']}: unknown label {lab!r}")
+        etype = it.get("error_type") if lab == "ERROR" else None
+        if lab == "ERROR" and etype not in ERROR_TYPES.values():
+            etype = "other"
+        out.append({"label": lab, "error_type": etype, "facts": list(it.get("facts") or []),
+                    "correction": it.get("correction") or "", "url": it.get("url") or "",
+                    "quote": it.get("quote") or "", "unsure": bool(it.get("unsure"))})
+    return out
+
+
+def suggest(out: Path, model_id: str = SUGGEST_MODEL, limit: int | None = None, model=None) -> None:
+    """Propose a label and source for every sentence of answers with unlabelled sentences; resumable.
+
+    Writes only `sentence["suggested"]` and `row["suggested_by"]`, never the label fields.
+    """
+    rows = read_rows(out)
+    todo = [r for r in rows if "suggested_by" not in r and any(s["label"] is None for s in r["sentences"])]
+    todo = todo[:limit] if limit else todo
+    model = model or chat_model(model_id).bind_tools([{**WEB_SEARCH, "max_uses": MAX_SEARCHES}])
+    total = 0.0
+    for row in todo:
+        if row["model"] == model_id:
+            print(f"note: {row['id']} was written by {model_id} too; its suggestions may share the answer's errors")
+        msg = model.invoke(suggest_prompt(row))
+        stop = msg.response_metadata.get("stop_reason")
+        if stop != "end_turn":  # pause_turn / max_tokens: the research didn't finish
+            print(f"skip ({stop}): {row['id']}")
+            continue
+        try:
+            suggestions = parse_suggestions(str(msg.text), len(row["sentences"]))
+        except (ValueError, json.JSONDecodeError) as e:
+            print(f"skip ({e}): {row['id']}")
+            continue
+        blocks = msg.content if isinstance(msg.content, list) else []
+        searches = sum(b.get("type") == "server_tool_use" and b.get("name") == "web_search" for b in blocks)
+        for s, g in zip(row["sentences"], suggestions):
+            s["suggested"] = g
+        cost = round(usage_from(msg).cost_usd + searches * 0.01, 4)
+        row["suggested_by"] = {"model": msg.response_metadata.get("model_name", model_id), "prompt": SUGGEST_PROMPT,
+                               "searches": searches, "cost_usd": cost}
+        total += cost
+        write_rows(out, rows)  # save after every answer
+        errors = sum(g["label"] == "ERROR" for g in suggestions)
+        print(f"{row['id']}  {len(suggestions)} sentences, {errors} suggested ERROR, {searches} searches, ${cost:.3f}")
+    print(f"done: {len(todo)} answers, ${total:.2f}")
+
+
 # --- label ---
 
 def show(row: dict, current: int, done: int, total: int) -> None:
@@ -107,6 +191,19 @@ def show(row: dict, current: int, done: int, total: int) -> None:
         text = f"\033[1;33m{s['text']}\033[0m" if i == current else s["text"]
         print(f" {tag} {i + 1:>2}. {text}")
     print()
+    g = row["sentences"][current].get("suggested")
+    if g:  # dimmed, and only a hint: the label is still typed by hand
+        kind = f" / {g['error_type']}" if g["error_type"] else ""
+        print(f"\033[2msuggested, unverified: {g['label']}{kind}{' (unsure)' if g['unsure'] else ''}")
+        for f in g["facts"]:
+            print(f"   - {f}")
+        if g["correction"]:
+            print(f"   correction: {g['correction']}")
+        if g["url"]:
+            print(f"   {g['url']}")
+        if g["quote"]:
+            print(f'   "{g["quote"]}"')
+        print("\033[0m")
 
 
 def label(out: Path) -> None:
@@ -128,12 +225,15 @@ def label(out: Path) -> None:
                 skipped = True
                 break
             s["label"] = LABELS[key]
+            g = s.get("suggested") or {}
             if s["label"] == "ERROR":
                 s["error_type"] = ERROR_TYPES[prompt(
                     "type [n]umber [d]ate [e]ntity [f]abricated [o]utdated o[v]erclaim other[x] > ", set(ERROR_TYPES))]
-                s["correction"] = prompt("correct fact > ")
+                hint = " (Enter: suggested)" if g.get("correction") else ""
+                s["correction"] = prompt(f"correct fact{hint} > ", default=g.get("correction", ""))
             if s["label"] in ("CORRECT", "ERROR"):
-                s["url"] = prompt("source URL that settles it > ")
+                hint = " (Enter: suggested, once you've opened it)" if g.get("url") else ""
+                s["url"] = prompt(f"source URL that settles it{hint} > ", default=g.get("url", ""))
             s["certainty"] = {"s": "sure", "u": "unsure"}[prompt("certainty [s]ure [u]nsure (default sure) > ",
                                                                  {"s", "u"}, default="s")]
             s["note"] = prompt("note (optional) > ")
@@ -167,6 +267,14 @@ def stats(out: Path) -> None:
     if types:
         print("\nerror types: " + "  ".join(f"{t} {n}" for t, n in types.most_common()))
     print(f"unsure: {sum(s['certainty'] == 'unsure' for r in full for s in r['sentences'])}")
+    pairs = [(s["label"], s["suggested"]["label"]) for r in rows for s in r["sentences"]
+             if s["label"] and s.get("suggested")]
+    if pairs:
+        agreed = sum(h == m for h, m in pairs)
+        errors = sum(h == "ERROR" for h, _ in pairs)
+        missed = sum(h == "ERROR" and m != "ERROR" for h, m in pairs)
+        print(f"suggestions: you kept {agreed}/{len(pairs)} ({agreed / len(pairs):.2f}); "
+              f"they missed {missed}/{errors} of your ERRORs")
 
 
 # --- cli ---
@@ -181,6 +289,9 @@ def main(argv: list[str] | None = None) -> int:
     i = sub.add_parser("import", help="add answers saved by another system")
     i.add_argument("answers", type=Path)
     i.add_argument("--source", default="chatbot")
+    g = sub.add_parser("suggest", help="a model with web search proposes labels and sources")
+    g.add_argument("--model", default=SUGGEST_MODEL)
+    g.add_argument("--limit", type=int, help="only this many answers (try a few before running them all)")
     sub.add_parser("label", help="label sentences interactively")
     sub.add_parser("stats", help="label counts and error rates")
     args = p.parse_args(argv)
@@ -189,6 +300,8 @@ def main(argv: list[str] | None = None) -> int:
         ask(args.questions or questions(), args.data, args.model)
     elif args.cmd == "import":
         import_answers(args.answers, args.data, args.source)
+    elif args.cmd == "suggest":
+        suggest(args.data, args.model, args.limit)
     elif args.cmd == "label":
         label(args.data)
     else:
