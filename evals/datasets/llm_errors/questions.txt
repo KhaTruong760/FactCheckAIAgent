@@ -1,0 +1,71 @@
+# Questions for closed-book answers. One per line; '#' lines are ignored.
+# Mix of well-known and long-tail facts, all checkable on public sources. Long-tail and
+# time-sensitive questions are where models make most errors, so they are over-represented.
+
+# history
+What happened during the Halifax Explosion of 1917?
+Who was Vo Nguyen Giap and what were his major campaigns?
+What were the main terms of the Treaty of Tordesillas?
+What was the Tanganyika laughter epidemic?
+How did the Byzantine Empire fall in 1453?
+What was the Great Molasses Flood?
+What was the Year of the Four Emperors in ancient Rome?
+What was the Tay Son rebellion in Vietnam?
+
+# science and health
+How was the structure of DNA discovered?
+What is CRISPR-Cas9 and who developed it?
+What is the Mpemba effect and is it real?
+What did the Women's Health Initiative trial find about hormone replacement therapy?
+How does the drug semaglutide work and what is it approved for?
+What is known about the Tunguska event?
+What were the findings of the Minnesota Starvation Experiment?
+What is the James Webb Space Telescope and what has it discovered?
+
+# geography and environment
+How tall is Mount Everest and how has its measured height changed?
+What is the Darien Gap?
+Describe the Mekong River: its length, source and the countries it flows through.
+What caused the Aral Sea to shrink?
+What is Lake Baikal known for?
+What is Son Doong cave?
+
+# sports
+What is the history of the Ballon d'Or and who has won it most?
+Who has won the most Grand Slam singles titles in men's tennis?
+What happened at the 1950 FIFA World Cup final?
+What are the records held by Usain Bolt?
+How did Leicester City win the 2015-16 Premier League?
+What is Vietnam's record at the Olympic Games?
+
+# business and economics
+How did Nokia's mobile phone business decline?
+What was the collapse of Silicon Valley Bank in 2023?
+What is the history of VinFast?
+What happened in the 1997 Asian financial crisis?
+How did Netflix change its business model over time?
+What is Vietnam's position in global rice exports?
+What was the Enron scandal?
+What is TSMC and why is it important to the semiconductor industry?
+
+# film, books and culture
+What are the highest-grossing animated films of all time?
+Who wrote One Hundred Years of Solitude and what is it about?
+What is the history of the Academy Award for Best International Feature Film?
+What is the Tale of Kieu and why is it important?
+How was the film Parasite received internationally?
+What is the history of the Eurovision Song Contest?
+
+# technology
+What was the Y2K problem and how was it handled?
+What is the history of the transformer architecture in AI?
+What was the Therac-25 incident?
+How did the Ariane 5 Flight 501 failure happen?
+What is the history of the Linux kernel?
+What happened in the 2017 Equifax data breach?
+
+# law and politics
+What does the EU General Data Protection Regulation require?
+What was the Marbury v. Madison decision?
+What was Doi Moi in Vietnam?
+How does the US Electoral College work?

@@ -70,6 +70,12 @@ def test_abbreviations_do_not_end_a_sentence():
         "Dr. Smith met John F. Kennedy, i.e. the president.", "Done."]
 
 
+def test_case_names_and_bros_do_not_end_a_sentence():
+    text = 'Marbury v. Madison was decided in 1803. "The Super Mario Bros. Movie" came out in 2023.'
+    assert [text[s:e] for s, e in sentence_spans(text)] == [
+        "Marbury v. Madison was decided in 1803.", '"The Super Mario Bros. Movie" came out in 2023.']
+
+
 def test_chunks_are_verbatim_substrings_with_overlap():
     text = " ".join(f"Sentence number {i} is here." for i in range(40))
     spans = chunk_spans(text, size=120, overlap=1)
