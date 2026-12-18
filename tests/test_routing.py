@@ -1,7 +1,14 @@
 """Every branch of every router. Routers only read state, so these are plain function calls."""
 from langgraph.types import Send
 
-from graph.builder import MAX_WRITE_ATTEMPTS, route_after_audit, route_after_ground_check, route_after_plan
+from graph.builder import (
+    MAX_WRITE_ATTEMPTS,
+    route_after_audit,
+    route_after_ground_check,
+    route_after_plan,
+    route_after_research,
+)
+from graph.context import RunContext
 from schemas import RevisionRequest, SentenceVerdict, SubQuestion
 
 SUB_QUESTIONS = [SubQuestion(id="q1", text="one"), SubQuestion(id="q2", text="two")]
@@ -22,6 +29,22 @@ def test_plan_fans_out_one_round_zero_task_per_sub_question():
 
 def test_plan_with_no_sub_questions_sends_nothing():
     assert route_after_plan({"run_id": "r1", "sub_questions": []}) == []
+
+
+# --- route_after_research ---
+
+class FakeRuntime:
+    def __init__(self, context=None):
+        self.context = context
+
+
+def test_research_goes_to_critique_by_default():
+    assert route_after_research({}, FakeRuntime()) == "critique"
+    assert route_after_research({}, FakeRuntime(RunContext())) == "critique"
+
+
+def test_research_skips_critique_without_critic():
+    assert route_after_research({}, FakeRuntime(RunContext(critic=False))) == "write"
 
 
 # --- route_after_ground_check ---

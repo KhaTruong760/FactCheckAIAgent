@@ -112,6 +112,12 @@ def test_claims_are_grouped_by_sub_question_keeping_research_order():
     assert [c.id for c in verified_claims(state)] == ["q1a", "q1b", "q2a", "q2b"]
 
 
+def test_without_critic_every_claim_is_used():
+    state = _state(claims=[_claim("q2a", sq="q2"), _claim("unjudged")], verdicts=[_verdict("q2a", "CONTRADICTED")])
+    state["claims"]["gone"] = None  # tombstone
+    assert [c.id for c in verified_claims(state, require_verdict=False)] == ["unjudged", "q2a"]
+
+
 # --- render_input ---
 
 def test_input_wraps_topic_and_claims_as_escaped_data():
@@ -210,6 +216,15 @@ def test_no_verified_claims_skips_the_llm(fake_model):
     assert holder["calls"] == 0
     assert out["report"].markdown == NO_CLAIMS_MARKDOWN and out["report"].claim_ids == []
     assert out["write_attempts"] == 1 and out["usage"].cost_usd == 0
+
+
+def test_writer_without_critic_writes_unjudged_claims(fake_model):
+    holder = fake_model()
+    state = _state(claims=[_claim("a1"), _claim("b2", sq="q2")])  # no verdicts at all
+    out = writer_agent(state, FakeRuntime(RunContext(critic=False)))
+
+    assert holder["calls"] == 1
+    assert out["report"].claim_ids == ["a1", "b2"]
 
 
 def test_refusal_raises(fake_model):

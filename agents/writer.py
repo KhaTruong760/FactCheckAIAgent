@@ -43,7 +43,7 @@ class WriterRefused(RuntimeError):
 def writer_agent(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
     ctx = runtime.context or RunContext()
     attempts = state["write_attempts"] + 1
-    claims = verified_claims(state)
+    claims = verified_claims(state, require_verdict=ctx.critic)
     if not claims:
         # nothing to write about; an LLM call could only invent content
         rating = "NOT_ENOUGH_EVIDENCE" if is_claim_mode(state) else None
@@ -74,13 +74,16 @@ def writer_agent(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
     return {"report": report, "write_attempts": attempts, "usage": usage_from(raw)}
 
 
-def verified_claims(state: FactCheckState) -> list[Claim]:
-    """Claims with a passing verdict, grouped in sub-question order."""
+def verified_claims(state: FactCheckState, require_verdict: bool = True) -> list[Claim]:
+    """Claims with a passing verdict, grouped in sub-question order.
+
+    require_verdict=False (the no-Critic ablation) keeps every claim instead.
+    """
     order = {sq.id: i for i, sq in enumerate(state["sub_questions"])}
     verdicts = state["verdicts"]
     passed = [
         c for cid, c in state["claims"].items()
-        if c is not None and cid in verdicts and verdicts[cid].label in PASSING
+        if c is not None and (not require_verdict or (cid in verdicts and verdicts[cid].label in PASSING))
     ]
     # stable sort keeps the researcher's "most important first" order within a sub-question
     return sorted(passed, key=lambda c: order.get(c.sub_question_id, len(order)))

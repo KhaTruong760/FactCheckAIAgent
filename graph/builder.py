@@ -8,6 +8,7 @@ needs no LLM, so the real one from agents/ is the default.
 from datetime import datetime, timezone
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
 from langgraph.types import Send
 
 from agents.ground_check import ground_check
@@ -78,8 +79,12 @@ def critique(state: FactCheckState) -> dict:
     return {"verdicts": verdicts, "usage": Usage(input_tokens=1)}
 
 
-def write(state: FactCheckState) -> dict:
-    ids = [cid for cid, v in state["verdicts"].items() if v.label in PASSING]
+def write(state: FactCheckState, runtime: Runtime[RunContext] | None = None) -> dict:
+    ctx = (runtime and runtime.context) or RunContext()
+    if ctx.critic:
+        ids = [cid for cid, v in state["verdicts"].items() if v.label in PASSING]
+    else:
+        ids = [cid for cid, c in state["claims"].items() if c is not None]
     report = Report(
         title=f"Fact check: {state['topic']}",
         markdown="\n".join(state["claims"][cid].text for cid in ids),
@@ -114,6 +119,12 @@ def route_after_plan(state: FactCheckState) -> list[Send]:
         Send("research", ResearchTask(run_id=state["run_id"], round=0, sub_question=sq, revision=None))
         for sq in state["sub_questions"]
     ]
+
+
+def route_after_research(state: FactCheckState, runtime: Runtime[RunContext]) -> str:
+    # the no-Critic ablation: claims go straight to the writer, unchecked
+    ctx = runtime.context or RunContext()
+    return "critique" if ctx.critic else "write"
 
 
 def route_after_ground_check(state: FactCheckState) -> str | list[Send]:
@@ -169,7 +180,7 @@ def build_graph(nodes: dict | None = None, checkpointer=None):
 
     g.add_edge(START, "plan")
     g.add_conditional_edges("plan", route_after_plan, ["research"])
-    g.add_edge("research", "critique")
+    g.add_conditional_edges("research", route_after_research, ["critique", "write"])
     g.add_edge("critique", "ground_check")
     g.add_conditional_edges("ground_check", route_after_ground_check, ["research", "write"])
     g.add_edge("write", "audit")

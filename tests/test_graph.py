@@ -94,6 +94,23 @@ def test_revision_loop_stops_at_max_rounds():
     assert out["unverified_claim_ids"] == [f"q1-r{MAX_ROUNDS}-c1", f"q2-r{MAX_ROUNDS}-c1"]
 
 
+# --- no-Critic ablation ---
+
+def test_without_critic_claims_go_straight_to_the_writer():
+    critique_calls, research_calls = [], []
+    out = build_graph({
+        "critique": _recording(_critique_with(lambda cid: "CONTRADICTED"), critique_calls),
+        "research": _recording(builder.research, research_calls),
+    }).invoke(INPUT, context=RunContext(critic=False))
+
+    assert critique_calls == []
+    assert len(research_calls) == 2  # one pass, no revision rounds
+    assert sorted(out["report"].claim_ids) == ["q1-r0-c1", "q2-r0-c1"]
+    # nothing was checked, so nothing counts as verified
+    assert out["unverified_claim_ids"] == ["q1-r0-c1", "q2-r0-c1"]
+    assert out["usage"].input_tokens == 5  # plan + 2x research + write + audit
+
+
 # --- write / audit retry ---
 
 def test_write_retries_are_capped():
