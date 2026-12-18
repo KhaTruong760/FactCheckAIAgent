@@ -164,3 +164,61 @@ def test_web_search_no_results(monkeypatch):
 def test_web_search_error_is_returned_not_raised(monkeypatch):
     monkeypatch.setattr(tavily_tool, "_get_client", lambda: FakeTavily(error=RuntimeError("boom")))
     assert tavily_tool.web_search.invoke({"query": "q"}) == "ERROR: search failed: RuntimeError"
+
+
+# --- eval cache (tools/http_cache.py) ---
+
+@pytest.fixture
+def http_cache_on(monkeypatch, tmp_path):
+    monkeypatch.setenv("FACTCHECK_HTTP_CACHE", str(tmp_path / "http.sqlite"))
+
+
+@respx.mock
+def test_fetch_page_cache_replays_page(public_dns, http_cache_on):
+    route = respx.get("https://example.com/eiffel").mock(
+        return_value=httpx.Response(200, html=ARTICLE_HTML))
+
+    first = fetch_page_tool.fetch_page_content("https://example.com/eiffel")
+    second = fetch_page_tool.fetch_page_content("https://example.com/eiffel")
+
+    assert route.call_count == 1
+    assert second == first
+
+
+@respx.mock
+def test_fetch_page_cache_replays_errors(public_dns, http_cache_on):
+    route = respx.get("https://example.com/missing").mock(return_value=httpx.Response(404))
+
+    for _ in range(2):
+        with pytest.raises(FetchError, match="HTTP 404"):
+            fetch_page_tool.fetch_page_content("https://example.com/missing")
+    assert route.call_count == 1
+
+
+def test_web_search_cache_replays_results(monkeypatch, http_cache_on):
+    fake = FakeTavily({"results": [{"title": "A", "url": "https://a.com", "content": "x"}]})
+    monkeypatch.setattr(tavily_tool, "_get_client", lambda: fake)
+
+    first = tavily_tool.web_search.invoke({"query": "q"})
+    second = tavily_tool.web_search.invoke({"query": "q"})
+
+    assert len(fake.calls) == 1
+    assert second == first
+
+
+def test_web_search_cache_skips_failures(monkeypatch, http_cache_on):
+    monkeypatch.setattr(tavily_tool, "_get_client", lambda: FakeTavily(error=RuntimeError("boom")))
+    tavily_tool.web_search.invoke({"query": "q"})
+    fake = FakeTavily({"results": []})
+    monkeypatch.setattr(tavily_tool, "_get_client", lambda: fake)
+
+    assert tavily_tool.web_search.invoke({"query": "q"}) == "No results found."
+    assert len(fake.calls) == 1
+
+
+def test_cache_off_without_env_var(monkeypatch):
+    fake = FakeTavily({"results": []})
+    monkeypatch.setattr(tavily_tool, "_get_client", lambda: fake)
+    tavily_tool.web_search.invoke({"query": "q"})
+    tavily_tool.web_search.invoke({"query": "q"})
+    assert len(fake.calls) == 2

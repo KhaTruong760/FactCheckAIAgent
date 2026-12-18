@@ -8,6 +8,8 @@ import httpx
 import trafilatura
 from langchain_core.tools import tool
 
+from tools import http_cache
+
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 MAX_BYTES = 3_000_000       # stop downloading after ~3 MB of HTML
 MAX_CHARS = 12_000          # text returned to the LLM per page
@@ -78,8 +80,26 @@ def fetch_page_content(url):
     """Download a page and extract its main text.
 
     Returns a dict with url (final, after redirects), title, published_at, text.
-    Raises FetchError on any failure.
+    Raises FetchError on any failure. With the eval cache on (tools/http_cache.py),
+    a URL fetched before returns the recorded page, or raises the recorded error.
     """
+    cached = http_cache.get("fetch", url)
+    if cached is not None:
+        if "error" in cached:
+            raise FetchError(cached["error"])
+        return {**cached, "published_at": _parse_date(cached["published_at"])}
+    try:
+        page = _fetch_page_content(url)
+    except FetchError as e:
+        # errors are recorded too, so a flaky page fails the same way for every config
+        http_cache.put("fetch", url, {"error": str(e)})
+        raise
+    published = page["published_at"].isoformat() if page["published_at"] else None
+    http_cache.put("fetch", url, {**page, "published_at": published})
+    return page
+
+
+def _fetch_page_content(url):
     try:
         final_url, content_type, raw = _download(url)
     except httpx.HTTPError as e:
