@@ -27,7 +27,7 @@ from agents.ground_check import quote_matches
 from agents.writer import CITATION, NO_CLAIMS_MARKDOWN
 from graph.context import RunContext
 from graph.state import FactCheckState
-from llm import chat_model, load_prompt, usage_from
+from llm import cached_system, chat_model, load_prompt, usage_from
 from retrieval.chunking import sentence_spans
 from retrieval.index import EvidenceIndex
 from schemas import Claim, Evidence, SentenceVerdict, Usage
@@ -100,7 +100,7 @@ def judge_sentences(sentences: list[Sentence], passages: dict[str, Passage], evi
         method="json_schema",  # native structured output, as in the planner
         include_raw=True,      # keep the raw AIMessage so we can read usage and stop_reason
     )
-    out = model.invoke([("system", load_prompt("audit_v1")), ("user", render_input(sentences, passages))])
+    out = model.invoke([cached_system(load_prompt("audit_v1")), ("user", render_input(sentences, passages))])
 
     raw = out["raw"]
     if raw.response_metadata.get("stop_reason") == "refusal":

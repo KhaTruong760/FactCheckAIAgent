@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from graph.context import RunContext
 from graph.state import PASSING, FactCheckState, is_claim_mode
-from llm import chat_model, load_prompt, usage_from
+from llm import cached_system, chat_model, load_prompt, usage_from
 from schemas import Claim, Rating, Report, Usage
 
 CITATION = re.compile(r"(\s*)\[claim:([^\]\s]+)\]")
@@ -58,7 +58,7 @@ def writer_agent(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
         include_raw=True,      # keep the raw AIMessage so we can read usage and stop_reason
     )
     out = model.invoke([
-        ("system", load_prompt("writer_claim_v1" if claim_mode else "writer_v1")),
+        cached_system(load_prompt("writer_claim_v1" if claim_mode else "writer_v1")),
         ("user", render_input(state, claims)),
     ])
 

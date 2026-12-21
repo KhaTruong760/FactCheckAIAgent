@@ -8,7 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_anthropic import ChatAnthropic
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 
 from schemas import Usage
 
@@ -67,6 +67,17 @@ class AnswerWhenBudgetSpent(AgentMiddleware):
 
 def load_prompt(name: str) -> str:
     return (PROMPTS_DIR / f"{name}.md").read_text()
+
+
+def cached_system(text: str) -> SystemMessage:
+    """A system prompt marked as a cache breakpoint, for single-call nodes (planner, writer, audit).
+
+    Agent loops get this from AnthropicPromptCachingMiddleware instead. The 1-hour TTL is because
+    these nodes run about once per run, so the next call with the same prompt is usually more than
+    5 minutes away. Prefixes under the model's minimum (512 tokens on Sonnet 5.5, 4096 on Haiku 4.5)
+    silently aren't cached, at no extra cost.
+    """
+    return SystemMessage([{"type": "text", "text": text, "cache_control": {"type": "ephemeral", "ttl": "1h"}}])
 
 
 def usage_from(messages: BaseMessage | list[BaseMessage]) -> Usage:

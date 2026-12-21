@@ -13,6 +13,7 @@ from agents.writer import (
     verified_claims,
     writer_agent,
 )
+from llm import cached_system
 from graph.builder import build_graph
 from graph.context import RunContext
 from schemas import Claim, Report, SentenceVerdict, SubQuestion, Verdict
@@ -192,7 +193,7 @@ def test_writer_uses_context_model_and_native_structured_output(fake_model):
     assert holder["model_id"] == "claude-opus-5-5"
     assert holder["model"].structured_kwargs["method"] == "json_schema"
     system, user = holder["model"].messages
-    assert system == ("system", writer.load_prompt("writer_v1"))
+    assert system == cached_system(writer.load_prompt("writer_v1"))
     assert user[0] == "user" and '<claim id="b2"' in user[1]
 
 
@@ -261,7 +262,7 @@ def test_claim_mode_uses_claim_prompt_and_schema(fake_model):
     out = writer_agent(CLAIM_STATE, FakeRuntime())
 
     assert holder["model"].structured_kwargs["schema"] is ClaimDraft
-    assert holder["model"].messages[0] == ("system", writer.load_prompt("writer_claim_v1"))
+    assert holder["model"].messages[0] == cached_system(writer.load_prompt("writer_claim_v1"))
     assert out["report"].rating == "FALSE"
     assert out["report"].claim_ids == ["a1", "b2"]
 

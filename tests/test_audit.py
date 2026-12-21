@@ -21,6 +21,7 @@ from agents.audit import (
     to_sentence_verdicts,
 )
 from agents.writer import NO_CLAIMS_MARKDOWN
+from llm import cached_system
 from graph.builder import MAX_WRITE_ATTEMPTS, build_graph
 from graph.context import RunContext
 from retrieval.index import tokenize
@@ -235,7 +236,7 @@ def test_audit_labels_each_sentence_with_one_call(fake_model):
     assert holder["model_id"] == "claude-sonnet-5-5" and holder["factory_calls"] == 1
     assert holder["model"].structured_kwargs["schema"] is SentenceJudgements
     assert holder["model"].structured_kwargs["method"] == "json_schema"
-    assert holder["model"].calls[0][0] == ("system", audit.load_prompt("audit_v1"))
+    assert holder["model"].calls[0][0] == cached_system(audit.load_prompt("audit_v1"))
     assert [(v.label, v.evidence_id) for v in out["sentence_verdicts"]] == [("SUPPORTED", "e1"), ("PARTIAL", "e2")]
     assert out["usage"].input_tokens == 100
 

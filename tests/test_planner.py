@@ -91,8 +91,9 @@ def test_planner_uses_context_model_and_native_structured_output(fake_model):
 
     assert holder["model_id"] == "claude-opus-5-5"
     assert holder["model"].structured_kwargs["method"] == "json_schema"
-    system = holder["model"].messages[0][1]
-    assert "at most 2 sub-questions" in system
+    system = holder["model"].messages[0]
+    assert "at most 2 sub-questions" in system.content[0]["text"]
+    assert system.content[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
 
 
 def test_planner_falls_back_to_default_context(fake_model):
@@ -111,7 +112,7 @@ def test_claim_mode_uses_claim_prompt_and_tag(fake_model):
     holder = fake_model(["When did the Eiffel Tower open?"])
     planner_agent({**STATE, "topic": "The Eiffel Tower opened in 1899", "mode": "claim"}, FakeRuntime())
     system, user = holder["model"].messages
-    assert system[1] == planner.load_prompt("planner_claim_v1").format(max_sub_questions=5)
+    assert system.content[0]["text"] == planner.load_prompt("planner_claim_v1").format(max_sub_questions=5)
     assert user == ("user", "<claim>The Eiffel Tower opened in 1899</claim>")
 
 

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from graph.context import RunContext
 from graph.state import FactCheckState, initial_run_fields, is_claim_mode
-from llm import chat_model, load_prompt, usage_from
+from llm import cached_system, chat_model, load_prompt, usage_from
 from schemas import SubQuestion
 
 
@@ -34,7 +34,7 @@ def planner_agent(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
     prompt, tag = ("planner_claim_v1", "claim") if is_claim_mode(state) else ("planner_v1", "topic")
     system = load_prompt(prompt).format(max_sub_questions=ctx.max_sub_questions)
     out = model.invoke([
-        ("system", system),
+        cached_system(system),
         ("user", f"<{tag}>{state['topic']}</{tag}>"),
     ])
 
