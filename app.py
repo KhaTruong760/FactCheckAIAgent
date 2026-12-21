@@ -55,17 +55,20 @@ class UnknownRun(LookupError):
 
 def run(topic: str | None, ctx: RunContext, run_id: str | None = None, nodes: dict | None = None,
         log=lambda msg: None, mode: str = "topic", checkpointer=None,
-        trace: JsonlTrace | None = None) -> tuple[dict, dict[str, Usage]]:
+        trace: JsonlTrace | None = None, max_concurrency: int | None = None) -> tuple[dict, dict[str, Usage]]:
     """Run the pipeline; return its full final state (not just FactCheckOutput) and usage per node.
 
     With topic=None, continue run_id from its last checkpoint instead of starting a new run.
-    Usage per node then only covers the steps run in this call.
+    Usage per node then only covers the steps run in this call. max_concurrency=1 runs the
+    research branches one after another (the Week 5 sequential baseline).
     """
     run_id = run_id or uuid.uuid4().hex[:8]
     # without a persistent checkpointer, this one is only here to read claims/evidence back
     graph = build_graph(REAL_NODES if nodes is None else nodes,
                         checkpointer=checkpointer or memory_checkpointer())
     config = {"configurable": {"thread_id": run_id}, "recursion_limit": 50}
+    if max_concurrency:
+        config["max_concurrency"] = max_concurrency
     if topic is None:
         if not graph.get_state(config).values:
             raise UnknownRun(f"No checkpoint for run {run_id!r}")

@@ -144,9 +144,7 @@ def gather_passages(texts: list[str], claims: dict[str, Claim | None], evidence:
     passages: dict[str, Passage] = {}
     by_chunk: dict[str, str] = {}  # chunk id -> passage id
     for i, text in enumerate(texts):
-        claim_ids = list(dict.fromkeys(cid for _, cid in CITATION.findall(text) if claims.get(cid)))
-        page_ids = list(dict.fromkeys(eid for cid in claim_ids for eid in claims[cid].evidence_ids
-                                      if eid in evidence))
+        claim_ids, page_ids = _cited(text, claims, evidence)
         index.add_all(evidence[eid] for eid in page_ids)
         hits = (index.search(CITATION.sub("", text), k=k, mode=mode, rerank=rerank, evidence_ids=page_ids)
                 if page_ids else [])
@@ -158,6 +156,36 @@ def gather_passages(texts: list[str], claims: dict[str, Claim | None], evidence:
             passage_ids.append(pid)
         sentences.append(Sentence(index=i, text=text, claim_ids=claim_ids, passage_ids=passage_ids))
     return sentences, passages
+
+
+def page_passages(texts: list[str], claims: dict[str, Claim | None],
+                  evidence: dict[str, Evidence]) -> tuple[list[Sentence], dict[str, Passage]]:
+    """For each sentence, every page its cited claims rest on, whole: one passage per page.
+
+    A drop-in for gather_passages used by the judge outside the graph (DECISIONS.md D8):
+    it sees what the human labeller saw, where top-k passages often miss one of the facts
+    a sentence packs. Too many tokens for the in-graph audit, which runs on every report.
+    """
+    sentences: list[Sentence] = []
+    passages: dict[str, Passage] = {}
+    by_page: dict[str, str] = {}  # evidence id -> passage id
+    for i, text in enumerate(texts):
+        claim_ids, page_ids = _cited(text, claims, evidence)
+        passage_ids = []
+        for eid in page_ids:
+            pid = by_page.setdefault(eid, f"p{len(by_page) + 1}")
+            passages.setdefault(pid, Passage(id=pid, evidence_id=eid, url=evidence[eid].url,
+                                             text=evidence[eid].text))
+            passage_ids.append(pid)
+        sentences.append(Sentence(index=i, text=text, claim_ids=claim_ids, passage_ids=passage_ids))
+    return sentences, passages
+
+
+def _cited(text: str, claims: dict[str, Claim | None], evidence: dict[str, Evidence]) -> tuple[list[str], list[str]]:
+    """(claim ids cited by the sentence that still exist, ids of the pages those claims rest on)."""
+    claim_ids = list(dict.fromkeys(cid for _, cid in CITATION.findall(text) if claims.get(cid)))
+    page_ids = list(dict.fromkeys(eid for cid in claim_ids for eid in claims[cid].evidence_ids if eid in evidence))
+    return claim_ids, page_ids
 
 
 def render_input(sentences: list[Sentence], passages: dict[str, Passage]) -> str:

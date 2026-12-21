@@ -16,14 +16,15 @@ from agents.audit import (
     audit_agent,
     audit_report,
     gather_passages,
+    page_passages,
     render_input,
     split_sentences,
     to_sentence_verdicts,
 )
 from agents.writer import NO_CLAIMS_MARKDOWN
-from llm import cached_system
 from graph.builder import MAX_WRITE_ATTEMPTS, build_graph
 from graph.context import RunContext
+from llm import cached_system
 from retrieval.index import tokenize
 from schemas import Claim, Evidence, Report
 
@@ -162,6 +163,27 @@ def test_uncited_and_tombstoned_citations_get_no_passages():
                                           CLAIMS, EVIDENCE)
     assert all(s.claim_ids == [] and s.passage_ids == [] for s in sentences)
     assert passages == {}
+
+
+# --- page_passages ---
+
+def test_page_passages_give_each_cited_page_whole_and_once():
+    long_page = _evidence("e1", HEIGHT + " " + "Filler sentence about the tower. " * 200)
+    claims = {**CLAIMS, "ab": _claim("ab", ["e1", "e2"])}
+    sentences, passages = page_passages(["Tall and opened in 1889 [claim:ab].", "It is tall [claim:a].",
+                                         "No citation."], claims, {**EVIDENCE, "e1": long_page})
+    assert sentences[0].passage_ids == ["p1", "p2"] and sentences[1].passage_ids == ["p1"]
+    assert sentences[2].passage_ids == []
+    assert passages["p1"].text == long_page.text  # not chunked
+    assert [p.evidence_id for p in passages.values()] == ["e1", "e2"]
+
+
+def test_page_passages_never_search(monkeypatch):
+    def no_search(*args, **kwargs):
+        raise AssertionError("full pages need no retrieval")
+    monkeypatch.setattr("retrieval.index.EvidenceIndex.search", no_search)
+    sentences, _ = page_passages(["It is 330 metres tall [claim:a]."], CLAIMS, EVIDENCE)
+    assert sentences[0].claim_ids == ["a"]
 
 
 # --- render_input ---
