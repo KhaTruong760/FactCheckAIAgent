@@ -5,13 +5,15 @@ A run killed mid-way resumes from its last checkpoint with
 (including finished parallel research branches) are not run again.
 """
 import sqlite3
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
+import aiosqlite
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 import schemas
 
@@ -30,6 +32,14 @@ def sqlite_checkpointer(path: Path) -> Iterator[SqliteSaver]:
         yield SqliteSaver(conn, serde=SERDE)
     finally:
         conn.close()
+
+
+@asynccontextmanager
+async def async_sqlite_checkpointer(path: Path) -> AsyncIterator[AsyncSqliteSaver]:
+    """The same database for graph.astream(): SqliteSaver has no async methods."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(path) as conn:
+        yield AsyncSqliteSaver(conn, serde=SERDE)
 
 
 def memory_checkpointer() -> InMemorySaver:

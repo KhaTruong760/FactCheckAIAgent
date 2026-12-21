@@ -9,9 +9,10 @@ searches with `retrieve` to find the passage that states a fact.
 """
 import hashlib
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware import AgentMiddleware, ModelCallLimitMiddleware, ToolCallLimitMiddleware
 from langchain.agents.structured_output import ProviderStrategy
 from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
 from langchain_core.tools import tool
@@ -19,6 +20,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, Field
 
 from graph.context import RunContext
+from graph.progress import Writer, event, stream_writer
 from graph.state import ResearchTask
 from llm import AnswerWhenBudgetSpent, chat_model, load_prompt, usage_from
 from retrieval.credibility import domain_score
@@ -45,6 +47,12 @@ class ResearchFailed(RuntimeError):
 
 def research_agent(task: ResearchTask, runtime: Runtime[RunContext]) -> dict:
     ctx = runtime.context or RunContext()
+    sq = task["sub_question"]
+    write = stream_writer()  # captured here: the agent runs its tools where get_stream_writer can't see this run
+    where = {"sub_question_id": sq.id, "round": task["round"]}
+    verb = "re-researching" if task["revision"] else "researching"
+    write(event("research", "start", f"{sq.id}: {verb} {sq.text!r}", **where, text=sq.text,
+                revision=task["revision"] is not None))
     pages: dict[str, dict] = {}  # url -> page, filled by the fetch tool as the agent reads
     index = EvidenceIndex()      # the same pages, chunked for `retrieve`
     agent = create_agent(
@@ -62,6 +70,7 @@ def research_agent(task: ResearchTask, runtime: Runtime[RunContext]) -> dict:
             ToolCallLimitMiddleware(run_limit=ctx.max_research_tool_calls),
             # hard backstop against a model that keeps calling tools anyway
             ModelCallLimitMiddleware(run_limit=ctx.max_research_tool_calls + 2),
+            ToolProgress(write, where, ctx.max_research_tool_calls),
             # each call resends the whole transcript (pages included); cache it so
             # the repeated prefix bills at 0.1x. "ignore" only skips the fake test models.
             AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore"),
@@ -69,7 +78,6 @@ def research_agent(task: ResearchTask, runtime: Runtime[RunContext]) -> dict:
     )
     out = agent.invoke({"messages": [("user", render_task(task))]})
 
-    sq = task["sub_question"]
     findings: Findings | None = out.get("structured_response")
     if findings is None:
         raise ResearchFailed(f"Researcher returned no findings for {sq.id} ({sq.text!r})")
@@ -78,7 +86,37 @@ def research_agent(task: ResearchTask, runtime: Runtime[RunContext]) -> dict:
     if task["revision"]:
         # replace the claims we were asked to fix (unless re-found with the same ID)
         claims.update({old: None for old in task["revision"].claim_ids if old not in claims})
+    found = sum(c is not None for c in claims.values())
+    write(event("research", "done", f"{sq.id}: {found} claims from {len(evidence)} pages", **where,
+                claims=found, pages=len(evidence)))
     return {"evidence": evidence, "claims": claims, "usage": usage_from(out["messages"])}
+
+
+class ToolProgress(AgentMiddleware):
+    """Emits a progress event after each search or fetch, e.g. "q2: fetched who.int (3/8 tool calls)"."""
+
+    def __init__(self, write: Writer, where: dict, budget: int):
+        super().__init__()
+        self.write, self.where, self.budget = write, where, budget
+        self.calls = self.fetched = 0
+
+    def wrap_tool_call(self, request, handler):
+        result = handler(request)
+        self.calls += 1
+        name, args = request.tool_call["name"], request.tool_call["args"]
+        ok = not str(getattr(result, "content", "")).startswith("ERROR")
+        if name == "fetch_page":
+            self.fetched += ok
+            what = f"fetched {urlparse(args.get('url', '')).netloc}" if ok else "fetch failed"
+        elif name == "web_search":
+            what = f"searched {args.get('query', '')!r}"
+        else:
+            what = f"called {name}"
+        sq_id = self.where["sub_question_id"]
+        self.write(event("research", "tool", f"{sq_id}: {what} ({self.calls}/{self.budget} tool calls)",
+                         **self.where, tool=name, args=args, ok=ok, calls=self.calls, budget=self.budget,
+                         pages_fetched=self.fetched))
+        return result
 
 
 def recording_fetch_page(pages: dict[str, dict], index: EvidenceIndex | None = None):

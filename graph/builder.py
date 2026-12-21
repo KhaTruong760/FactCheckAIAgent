@@ -13,6 +13,7 @@ from langgraph.types import Send
 
 from agents.ground_check import ground_check
 from graph.context import RunContext
+from graph.progress import emit
 from graph.state import PASSING, FactCheckInput, FactCheckOutput, FactCheckState, ResearchTask, initial_run_fields
 from schemas import (
     Claim,
@@ -44,6 +45,8 @@ def plan(state: FactCheckState) -> dict:
 def research(task: ResearchTask) -> dict:
     sq, rnd = task["sub_question"], task["round"]
     eid, cid = f"{sq.id}-r{rnd}-e1", f"{sq.id}-r{rnd}-c1"
+    # one event, so the stub graph exercises the custom stream too (runner tests, offline UI work)
+    emit("research", "done", f"{sq.id}: 1 claims from 1 pages", sub_question_id=sq.id, round=rnd, claims=1, pages=1)
     evidence = Evidence(
         id=eid,
         url=f"https://example.com/{eid}",

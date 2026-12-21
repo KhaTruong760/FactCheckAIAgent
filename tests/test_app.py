@@ -1,11 +1,13 @@
+import asyncio
 import threading
 from datetime import date, datetime, timezone
 
 import pytest
 
 import app
-from app import format_usage, main, parse_args, render_markdown, run
+from app import UnknownRun, astream_run, format_usage, main, parse_args, render_markdown, run
 from graph import builder
+from graph.checkpoint import async_sqlite_checkpointer
 from graph.context import RunContext
 from graph.trace import JsonlTrace, read_trace
 from schemas import Claim, Evidence, Report, Usage
@@ -209,3 +211,60 @@ def test_killed_run_resumes_from_its_checkpoint(stub_pipeline, monkeypatch, tmp_
 def test_resume_of_unknown_run_fails_cleanly(stub_pipeline, capsys):
     assert main(["--resume", "nope"]) == 2
     assert "No checkpoint for run 'nope'" in capsys.readouterr().err
+
+
+# --- astream_run (the API's event stream) ---
+
+def _collect(*args, **kwargs) -> list[dict]:
+    async def go():
+        return [e async for e in astream_run(*args, **kwargs)]
+    return asyncio.run(go())
+
+
+def _always_unsupported(state):
+    out = builder.critique(state)
+    out["verdicts"] = {cid: v.model_copy(update={"label": "UNSUPPORTED"}) for cid, v in out["verdicts"].items()}
+    return out
+
+
+def test_stream_has_progress_node_and_done_events():
+    events = _collect("Eiffel", RunContext(), run_id="s1", nodes={})
+    nodes = [e["node"] for e in events if e["type"] == "node"]
+    assert nodes[0] == "plan" and nodes[-1] == "finalize" and nodes.count("research") == 2
+    progress = [e for e in events if e["type"] == "progress"]
+    research = [e for e in progress if e["node"] == "research"]
+    assert sorted(e["sub_question_id"] for e in research) == ["q1", "q2"]  # stub research emits one each
+    assert [e["kind"] for e in progress if e["node"] == "ground_check"] == ["pass"]
+    assert all(e["message"] for e in progress)
+    done = events[-1]
+    assert done["type"] == "done" and done["run_id"] == "s1"
+    assert done["state"]["report"].claim_ids
+
+
+def test_stream_ends_with_the_same_state_and_usage_as_run():
+    done = _collect("Eiffel", RunContext(), run_id="s1", nodes={})[-1]
+    state, by_node = run("Eiffel", RunContext(), run_id="s1", nodes={})
+    assert done["usage"] == by_node
+    assert done["state"]["report"] == state["report"]
+
+
+def test_stream_shows_each_revision_round():
+    events = _collect("Eiffel", RunContext(max_rounds=2), nodes={"critique": _always_unsupported})
+    checks = [e for e in events if e["type"] == "progress" and e["node"] == "ground_check"]
+    assert [e["kind"] for e in checks] == ["revise", "revise", "pass"]
+    assert checks[0]["round"] == 1 and checks[0]["sub_question_ids"] == ["q1", "q2"]
+    assert checks[0]["message"] == "round 1: 2 claims failed, re-researching q1, q2"
+
+
+def test_stream_persists_to_sqlite_and_can_resume_only_known_runs(tmp_path):
+    async def go():
+        async with async_sqlite_checkpointer(tmp_path / "cp.sqlite") as cp:
+            events = [e async for e in astream_run("Eiffel", RunContext(), run_id="s1", nodes={}, checkpointer=cp)]
+            # a finished run resumes to the same end state without running anything again
+            resumed = [e async for e in astream_run(None, RunContext(), run_id="s1", nodes={}, checkpointer=cp)]
+            with pytest.raises(UnknownRun):
+                [e async for e in astream_run(None, RunContext(), run_id="nope", nodes={}, checkpointer=cp)]
+        return events, resumed
+    events, resumed = asyncio.run(go())
+    assert [e["type"] for e in resumed] == ["done"]
+    assert resumed[0]["state"]["report"] == events[-1]["state"]["report"]

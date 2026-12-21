@@ -14,6 +14,7 @@ from langgraph.runtime import Runtime
 from rapidfuzz import fuzz
 
 from graph.context import RunContext
+from graph.progress import emit
 from graph.state import PASSING, FactCheckState
 from schemas import Evidence, RevisionRequest, Usage, Verdict
 
@@ -35,8 +36,16 @@ def ground_check(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
     verdicts = {**state["verdicts"], **downgraded}
 
     requests = revision_requests(state, verdicts, ctx)
+    if downgraded:
+        emit("ground_check", "downgraded", f"{len(downgraded)} quotes not found on their pages",
+             claim_ids=sorted(downgraded))
     if not requests:
+        emit("ground_check", "pass", "no revision needed, writing the report", round=state["round"])
         return {"verdicts": downgraded, "revision_requests": []}
+    sq_ids = [r.sub_question_id for r in requests]
+    failing = sum(len(r.claim_ids) for r in requests)
+    emit("ground_check", "revise", f"round {state['round'] + 1}: {failing} claims failed, re-researching "
+         + ", ".join(sq_ids), round=state["round"] + 1, sub_question_ids=sq_ids, claims=failing)
     # drop the failing verdicts so critique re-judges whatever research brings back
     tombstones = {cid: None for r in requests for cid in r.claim_ids}
     return {

@@ -39,8 +39,10 @@ def chat_model(model: str, effort: str | None = None, max_tokens: int = 16_000) 
     kwargs = {}
     if effort and model in SUPPORTS_EFFORT:
         kwargs["output_config"] = {"effort": effort}
-    # max_tokens covers thinking too, so leave generous headroom
-    return ChatAnthropic(model=model, max_tokens=max_tokens, max_retries=3, **kwargs)
+    # max_tokens covers thinking too, so leave generous headroom. The SDK's default 10-minute read
+    # timeout let one dropped connection stall an ablation sweep for 30+ minutes (x 3 retries);
+    # our slowest calls (the full-page judge on ~70K tokens) take a minute or two.
+    return ChatAnthropic(model=model, max_tokens=max_tokens, max_retries=3, default_request_timeout=300, **kwargs)
 
 
 class AnswerWhenBudgetSpent(AgentMiddleware):

@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from agents.audit import audit_agent
@@ -62,6 +63,45 @@ def run(topic: str | None, ctx: RunContext, run_id: str | None = None, nodes: di
     Usage per node then only covers the steps run in this call. max_concurrency=1 runs the
     research branches one after another (the Week 5 sequential baseline).
     """
+    graph, config, inputs = _prepare(topic, run_id, nodes, mode, checkpointer, max_concurrency)
+    if inputs is None and not graph.get_state(config).values:
+        raise UnknownRun(f"No checkpoint for run {config['configurable']['thread_id']!r}")
+    by_node: dict[str, Usage] = {}
+    for update in graph.stream(inputs, config, context=ctx, stream_mode="updates"):
+        for node, delta in update.items():
+            log(f"  done: {node}")
+            _record(by_node, node, delta, trace)
+    return graph.get_state(config).values, by_node
+
+
+async def astream_run(topic: str | None, ctx: RunContext, run_id: str | None = None, nodes: dict | None = None,
+                      mode: str = "topic", checkpointer=None, trace: JsonlTrace | None = None,
+                      max_concurrency: int | None = None) -> AsyncIterator[dict]:
+    """run() as an async stream of events, for the API's SSE endpoint. Same arguments, except
+    `checkpointer` must support async (async_sqlite_checkpointer or memory_checkpointer).
+
+    Yields, in order:
+      {"type": "progress", "node", "kind", "message", ...}  from emit() inside nodes (graph/progress.py)
+      {"type": "node", "node": name, "update": delta}       when a node finishes; delta holds Pydantic models
+      {"type": "done", "run_id", "state", "usage"}          once, at the end: full final state, usage per node
+    """
+    graph, config, inputs = _prepare(topic, run_id, nodes, mode, checkpointer, max_concurrency)
+    if inputs is None and not (await graph.aget_state(config)).values:
+        raise UnknownRun(f"No checkpoint for run {config['configurable']['thread_id']!r}")
+    by_node: dict[str, Usage] = {}
+    async for stream_mode, chunk in graph.astream(inputs, config, context=ctx, stream_mode=["updates", "custom"]):
+        if stream_mode == "custom":
+            yield {"type": "progress", **chunk}
+            continue
+        for node, delta in chunk.items():
+            _record(by_node, node, delta, trace)
+            yield {"type": "node", "node": node, "update": delta}
+    state = (await graph.aget_state(config)).values
+    yield {"type": "done", "run_id": config["configurable"]["thread_id"], "state": state, "usage": by_node}
+
+
+def _prepare(topic, run_id, nodes, mode, checkpointer, max_concurrency):
+    """Compile the graph and build (graph, config, inputs); inputs is None when resuming."""
     run_id = run_id or uuid.uuid4().hex[:8]
     # without a persistent checkpointer, this one is only here to read claims/evidence back
     graph = build_graph(REAL_NODES if nodes is None else nodes,
@@ -70,22 +110,17 @@ def run(topic: str | None, ctx: RunContext, run_id: str | None = None, nodes: di
     if max_concurrency:
         config["max_concurrency"] = max_concurrency
     if topic is None:
-        if not graph.get_state(config).values:
-            raise UnknownRun(f"No checkpoint for run {run_id!r}")
-        inputs = None
-    else:
-        inputs = {"run_id": run_id, "topic": topic, "mode": mode}
+        # the resume check is left to the caller: get_state vs. aget_state
+        return graph, config, None
+    return graph, config, {"run_id": run_id, "topic": topic, "mode": mode}
 
-    by_node: dict[str, Usage] = {}
-    for update in graph.stream(inputs, config, context=ctx, stream_mode="updates"):
-        for node, delta in update.items():
-            log(f"  done: {node}")
-            if trace:
-                trace.write(node, delta)
-            # each update is that node's own return value, so its usage is the node's delta
-            if delta and delta.get("usage"):
-                by_node[node] = by_node.get(node, Usage()) + delta["usage"]
-    return graph.get_state(config).values, by_node
+
+def _record(by_node: dict[str, Usage], node: str, delta: dict | None, trace: JsonlTrace | None) -> None:
+    if trace:
+        trace.write(node, delta)
+    # each update is that node's own return value, so its usage is the node's delta
+    if delta and delta.get("usage"):
+        by_node[node] = by_node.get(node, Usage()) + delta["usage"]
 
 
 def format_usage(by_node: dict[str, Usage]) -> str:

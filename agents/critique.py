@@ -28,6 +28,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, Field
 
 from graph.context import RunContext
+from graph.progress import emit
 from graph.state import FactCheckState
 from llm import AnswerWhenBudgetSpent, chat_model, load_prompt, usage_from
 from retrieval.index import EvidenceIndex
@@ -67,8 +68,14 @@ def critic_agent(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
     # only judge claims that don't have a verdict yet: each revision round costs
     # only as much as the claims it brought back
     pending = [c for cid, c in state["claims"].items() if c is not None and cid not in state["verdicts"]]
+    emit("critique", "start", f"judging {len(pending)} claims", claims=len(pending))
     verdicts, usage = judge_claims(pending, state["evidence"], ctx.critic_model,
                                    max_tool_calls=ctx.max_critic_tool_calls, rerank=ctx.rerank)
+    labels: dict[str, int] = {}
+    for v in verdicts.values():
+        labels[v.label] = labels.get(v.label, 0) + 1
+    flagged = len(verdicts) - labels.get("SUPPORTED", 0)
+    emit("critique", "done", f"critic flagged {flagged} of {len(verdicts)} claims", labels=labels, flagged=flagged)
     return {"verdicts": verdicts, "usage": usage}
 
 

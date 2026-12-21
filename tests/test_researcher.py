@@ -256,3 +256,23 @@ def test_researcher_drives_the_stub_pipeline(script):
     assert out["report"].markdown.splitlines() == ["Claim A.", "Claim A."]
     assert len(set(out["report"].claim_ids)) == 2
     assert out["unverified_claim_ids"] == []
+
+
+def test_research_streams_progress_from_inside_the_agent(script):
+    script(_ai(tool_calls=[_fetch_call(URL)]), _answer(("Claim A.", [URL])))
+    graph = build_graph({"research": research_agent})
+    events = [e for e in graph.stream({"run_id": "r1", "topic": "Eiffel"}, context=RunContext(max_research_tool_calls=4),
+                                      stream_mode="custom") if e["node"] == "research"]
+    q1 = [e for e in events if e["sub_question_id"] == "q1"]
+    assert [e["kind"] for e in q1] == ["start", "tool", "done"]
+    start, tool, done = q1
+    assert start["revision"] is False
+    assert tool["message"] == "q1: fetched example.com (1/4 tool calls)"
+    assert (tool["ok"], tool["calls"], tool["budget"], tool["pages_fetched"]) == (True, 1, 4, 1)
+    assert done["message"] == "q1: 1 claims from 1 pages"
+
+
+def test_research_runs_without_a_stream(script):
+    # evals call the node directly: no graph run, so events are dropped rather than raising
+    script(_answer())
+    research_agent(_task(), FakeRuntime())
