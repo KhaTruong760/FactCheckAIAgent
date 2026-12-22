@@ -1,0 +1,5 @@
+# Runtime (requirements.txt, which is all the Docker image installs) plus tests and LangGraph Studio.
+-r requirements.txt
+  pytest
+  respx
+  langgraph-cli[inmem]

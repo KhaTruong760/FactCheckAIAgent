@@ -1,0 +1,31 @@
+# `docker compose up --build`, then open http://localhost:8080
+#
+#   FACTCHECK_STUB=1 docker compose up   stub nodes: no API keys, no cost, instant runs
+#   FACTCHECK_PORT=9000 docker compose up   another port for the UI
+#
+# API keys come from .env (see .env.example). Without them the saved examples still
+# work and starting a run says the keys are missing.
+name: factcheck
+
+services:
+  api:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      FACTCHECK_STUB: ${FACTCHECK_STUB:-0}
+    volumes:
+      - runs:/data/runs # checkpoints and traces survive restarts, so runs can be resumed
+    restart: unless-stopped
+
+  ui:
+    build: ui
+    ports:
+      - "${FACTCHECK_PORT:-8080}:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  runs:

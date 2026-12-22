@@ -1,0 +1,14 @@
+# The API image copies only the app's own directories; this keeps the build context
+# small and secrets out of it.
+.env
+.env.*
+.git
+.venv
+**/__pycache__
+.pytest_cache
+.langgraph_api
+runs
+evals
+tests
+docs
+ui
