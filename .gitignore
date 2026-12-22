@@ -8,5 +8,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 docs/runs/
-docs/ 
+docs/*
+!docs/architecture.png
 evals/cache/
+.langgraph_api/

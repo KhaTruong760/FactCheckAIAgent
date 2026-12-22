@@ -106,7 +106,13 @@ def _prepare(topic, run_id, nodes, mode, checkpointer, max_concurrency):
     # without a persistent checkpointer, this one is only here to read claims/evidence back
     graph = build_graph(REAL_NODES if nodes is None else nodes,
                         checkpointer=checkpointer or memory_checkpointer())
-    config = {"configurable": {"thread_id": run_id}, "recursion_limit": 50}
+    config = {
+        "configurable": {"thread_id": run_id},
+        "recursion_limit": 50,
+        # names the LangSmith trace and makes it searchable by run id (matches runs/<run_id>.jsonl)
+        "run_name": "factcheck",
+        "metadata": {"run_id": run_id, "mode": mode, "resumed": topic is None},
+    }
     if max_concurrency:
         config["max_concurrency"] = max_concurrency
     if topic is None:

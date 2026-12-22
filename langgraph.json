@@ -1,0 +1,8 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "factcheck": "./graph/studio.py:factcheck",
+    "factcheck_stub": "./graph/studio.py:factcheck_stub"
+  },
+  "env": ".env"
+}

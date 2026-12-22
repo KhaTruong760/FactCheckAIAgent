@@ -1,3 +1,9 @@
+import os
+
+# Before anything imports llm.py: load_dotenv() never overrides a set variable, so the
+# LANGSMITH_TRACING=true in .env doesn't send every stub run to LangSmith.
+os.environ["LANGSMITH_TRACING"] = "false"
+
 import pytest
 
 from tools import http_cache
