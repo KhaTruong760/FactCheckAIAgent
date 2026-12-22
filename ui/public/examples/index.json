@@ -1,0 +1,46 @@
+[
+ {
+  "id": "9fe8cde2",
+  "topic": "Electric cars produce more lifetime emissions than petrol cars",
+  "mode": "topic",
+  "title": "Lifetime Emissions of Electric vs Petrol Cars: What the Verified Claims Show",
+  "rounds": 2,
+  "sentences": 30,
+  "supported": 24,
+  "cost_usd": 1.15,
+  "elapsed_s": 303.8
+ },
+ {
+  "id": "92ade938",
+  "topic": "The EU AI Act bans facial recognition in public spaces",
+  "mode": "topic",
+  "title": "EU AI Act: Real-Time Biometric ID Restricted, Not a Blanket Facial Recognition Ban",
+  "rounds": 1,
+  "sentences": 31,
+  "supported": 20,
+  "cost_usd": 0.8,
+  "elapsed_s": 245.4
+ },
+ {
+  "id": "7f9e9ebd",
+  "topic": "vietnam is the biggest coffee export country",
+  "mode": "topic",
+  "title": "Vietnam is the second-largest coffee exporter, behind Brazil",
+  "rounds": 1,
+  "sentences": 23,
+  "supported": 19,
+  "cost_usd": 0.62,
+  "elapsed_s": 229.0
+ },
+ {
+  "id": "b44e39d6",
+  "topic": "the Great Barrier Reef bleaching",
+  "mode": "topic",
+  "title": "Great Barrier Reef Bleaching: Events, Causes, Coral Condition and UNESCO Status",
+  "rounds": 1,
+  "sentences": 31,
+  "supported": 26,
+  "cost_usd": 0.56,
+  "elapsed_s": 307.3
+ }
+]

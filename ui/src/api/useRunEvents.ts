@@ -40,9 +40,10 @@ function reducer(state: RunStream, action: Action): RunStream {
  *
  * A run with no live events on this server (started by the CLI or before a restart)
  * gets a 404 on the stream; the hook then falls back to GET /runs/{id}, so it can
- * open any run in the checkpoint store.
+ * open any run in the checkpoint store. Bump `attempt` to follow the same run again
+ * after resuming it: the server starts a fresh event log for the resumed part.
  */
-export function useRunEvents(runId: string | null): RunStream {
+export function useRunEvents(runId: string | null, attempt = 0): RunStream {
   const [state, dispatch] = useReducer(reducer, initial)
 
   useEffect(() => {
@@ -89,7 +90,7 @@ export function useRunEvents(runId: string | null): RunStream {
       cancelled = closed = true
       source.close()
     }
-  }, [runId])
+  }, [runId, attempt])
 
   return state
 }

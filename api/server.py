@@ -171,17 +171,9 @@ def create_app(nodes: dict | None = None, runs_dir: Path = Path("runs"), max_act
             raise HTTPException(404, f"No run {run_id!r}")
         view = run_view(run_id, rec, snap)
         if rec is None:
-            view["elapsed_s"] = await checkpoint_span(run_id)
+            history = api.state.graph.aget_state_history({"configurable": {"thread_id": run_id}})
+            view["elapsed_s"] = checkpoint_span([s.created_at async for s in history])
         return to_jsonable_python(view)
-
-    async def checkpoint_span(run_id: str) -> float | None:
-        """Seconds from a run's first checkpoint to its last, for runs this process didn't
-        time itself. A run resumed later counts the time it sat stopped."""
-        times = [s.created_at async for s in api.state.graph.aget_state_history({"configurable": {"thread_id": run_id}})
-                 if s.created_at]
-        if len(times) < 2:
-            return None
-        return round((datetime.fromisoformat(max(times)) - datetime.fromisoformat(min(times))).total_seconds(), 1)
 
     @api.get("/runs/{run_id}/events")
     async def run_events(run_id: str, request: Request):
@@ -229,6 +221,15 @@ def done_event(rec: RunRecord) -> dict:
         "elapsed_s": round(rec.finished_at - rec.started_at, 1),
         "usage": {"by_node": rec.usage, "total": sum(rec.usage.values(), Usage())},
     }
+
+
+def checkpoint_span(created_at: list[str | None]) -> float | None:
+    """Seconds from a run's first checkpoint to its last, for runs this process didn't
+    time itself. A run resumed later counts the time it sat stopped."""
+    times = [datetime.fromisoformat(t) for t in created_at if t]
+    if len(times) < 2:
+        return None
+    return round((max(times) - min(times)).total_seconds(), 1)
 
 
 def run_view(run_id: str, rec: RunRecord | None, snap) -> dict:

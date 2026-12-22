@@ -5,7 +5,7 @@
 // leans on (research done, critic verdicts, revision rounds) are rebuilt from the updates.
 import { useEffect, useMemo, useState } from 'react'
 
-import type { NodeEvent, ProgressEvent, RunEvent, Usage } from '../api/types'
+import type { Mode, NodeEvent, ProgressEvent, RunEvent, Usage } from '../api/types'
 
 export type TraceRecord = Omit<NodeEvent, 'type'>
 
@@ -24,7 +24,7 @@ export interface TimedEvent {
 // Omit applied to each member of a union; plain Omit would merge them into one shape
 type Untyped<T> = T extends unknown ? Omit<T, 'type'> : never
 
-export function traceToEvents(runId: string, topic: string, records: TraceRecord[]): TimedEvent[] {
+export function traceToEvents(runId: string, topic: string, records: TraceRecord[], mode: Mode = 'topic'): TimedEvent[] {
   const out: TimedEvent[] = []
   const at = (r: TraceRecord) => Date.parse(r.ts)
   const push = (t: number, event: RunEvent) => out.push({ at: t, event })
@@ -33,7 +33,7 @@ export function traceToEvents(runId: string, topic: string, records: TraceRecord
   let round = 0
   const t0 = records.length ? at(records[0]) : 0
 
-  push(t0, { type: 'start', run_id: runId, topic, mode: 'topic', resumed: false })
+  push(t0, { type: 'start', run_id: runId, topic, mode, resumed: false })
   for (const r of records) {
     const t = at(r)
     const progress = (e: Untyped<ProgressEvent>) => push(t, { type: 'progress', ...e } as ProgressEvent)
@@ -82,26 +82,30 @@ export function traceToEvents(runId: string, topic: string, records: TraceRecord
  * Reveal timed events at their recorded pace, `speed` times faster. A long quiet
  * stretch (a minute of research) is cut to `maxGapMs` so the replay keeps moving.
  */
-export function useReplay(timed: TimedEvent[] | null, speed = 10, maxGapMs = 1500): RunEvent[] {
-  // the count belongs to one replay: a new `timed` starts over at 0 without a reset effect
-  const [progress, setProgress] = useState<{ of: TimedEvent[] | null; shown: number }>({ of: null, shown: 0 })
+export function useReplay(timed: TimedEvent[] | null, speed = 10, maxGapMs = 1500) {
+  // the count belongs to one replay: a new `timed` starts over at 0 without a reset effect.
+  // `take` counts restarts, so restarting from 0 still schedules the first event again
+  const [progress, setProgress] = useState<{ of: TimedEvent[] | null; shown: number; take: number }>({
+    of: null,
+    shown: 0,
+    take: 0,
+  })
   const shown = progress.of === timed ? progress.shown : 0
+  const total = timed?.length ?? 0
 
   useEffect(() => {
-    if (!timed?.length) return
-    let i = 0
-    let timer: ReturnType<typeof setTimeout>
-    const next = () => {
-      i += 1
-      setProgress({ of: timed, shown: i })
-      if (i < timed.length) {
-        const gap = Math.min((timed[i].at - timed[i - 1].at) / speed, maxGapMs)
-        timer = setTimeout(next, Math.max(gap, 60)) // a beat between same-instant events
-      }
-    }
-    timer = setTimeout(next, 300)
+    if (!timed || shown >= timed.length) return
+    // one timer per event: skip and restart just change `shown`
+    const gap = shown === 0 ? 300 : Math.max(Math.min((timed[shown].at - timed[shown - 1].at) / speed, maxGapMs), 60)
+    const timer = setTimeout(() => setProgress((p) => ({ of: timed, shown: shown + 1, take: p.take })), gap)
     return () => clearTimeout(timer)
-  }, [timed, speed, maxGapMs])
+  }, [timed, shown, progress.take, speed, maxGapMs])
 
-  return useMemo(() => (timed ?? []).slice(0, shown).map((t) => t.event), [timed, shown])
+  const events = useMemo(() => (timed ?? []).slice(0, shown).map((t) => t.event), [timed, shown])
+  return {
+    events,
+    done: total > 0 && shown === total,
+    skip: () => setProgress((p) => ({ of: timed, shown: total, take: p.take })),
+    restart: () => setProgress((p) => ({ of: timed, shown: 0, take: p.take + 1 })),
+  }
 }

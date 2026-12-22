@@ -60,34 +60,110 @@ body {
   color: var(--text);
 }
 
-main {
+main,
+.site-header {
   max-width: 88rem;
-  margin: 1.5rem auto;
+  margin: 0 auto;
   padding: 0 1rem;
 }
 
-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  max-width: 48rem;
+main {
+  margin-bottom: 3rem;
 }
 
-form input {
-  flex: 1;
-  min-width: 12rem;
+/* the landing page is one narrow column, header included */
+.shell[data-page='home'] main,
+.shell[data-page='home'] .site-header {
+  max-width: 52rem;
 }
 
-.run-status {
+a {
+  color: var(--active);
+}
+
+/* --- controls --- */
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+select {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 0.4rem 0.6rem;
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 2px;
+}
+
+button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 0.4rem 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  border-color: var(--active);
+  background: var(--active);
+  color: #fff;
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  button.primary {
+    color: #0b1020;
+  }
+}
+
+/* --- site header --- */
+
+.site-header {
+  padding-top: 0.9rem;
+  padding-bottom: 0.9rem;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--text);
+  text-decoration: none;
+  letter-spacing: -0.01em;
+}
+
+/* --- helpers --- */
+
+.muted {
   color: var(--muted);
+}
+
+.small {
+  font-size: 0.82rem;
 }
 
 .error {
   color: var(--failed);
-}
-
-pre {
-  white-space: pre-wrap;
 }
 
 .sr-only {

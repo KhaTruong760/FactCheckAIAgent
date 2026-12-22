@@ -54,11 +54,11 @@
   gap: 0.4rem;
   font-weight: 600;
   font-size: 0.9rem;
-  flex-wrap: wrap;
 }
 
 .stage-name {
-  white-space: nowrap;
+  min-width: 0; /* a long name (Ground check) wraps beside its dot */
+  line-height: 1.25;
 }
 
 .stage-detail {
@@ -93,6 +93,7 @@
 }
 
 .badge {
+  flex: none;
   font-size: 0.7rem;
   font-weight: 600;
   padding: 0 0.35rem;

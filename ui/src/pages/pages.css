@@ -1,0 +1,276 @@
+/* --- landing --- */
+
+.hero {
+  margin: 2.5rem 0 1.5rem;
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 4vw, 2.3rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.lede {
+  margin: 0.75rem 0 0;
+  font-size: 1.05rem;
+  color: var(--muted);
+  max-width: 42rem;
+}
+
+.start {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 1rem;
+}
+
+.mode-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  margin-bottom: 0.75rem;
+}
+
+.mode-toggle label {
+  padding: 0.3rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.mode-toggle label[data-checked] {
+  background: var(--active-bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* the radio stays focusable for keyboards, out of sight */
+.mode-toggle input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mode-toggle label:has(input:focus-visible) {
+  outline: 2px solid var(--active);
+}
+
+.start-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.topic-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.05rem;
+  padding: 0.6rem 0.75rem;
+}
+
+.start-row .primary {
+  padding: 0.6rem 1.1rem;
+}
+
+@media (max-width: 480px) {
+  .start-row {
+    flex-direction: column;
+  }
+}
+
+.options {
+  margin-top: 0.75rem;
+  font-size: 0.88rem;
+}
+
+.options summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 1.25rem 0 0;
+}
+
+.start .small {
+  margin: 0.75rem 0 0;
+}
+
+.start .error {
+  margin: 0.5rem 0 0;
+}
+
+.open-run {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+
+.open-run input {
+  width: 9rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
+
+.examples {
+  margin-top: 2.5rem;
+}
+
+.examples h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.examples > .muted {
+  margin: 0.25rem 0 0;
+}
+
+.example-grid {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 0.75rem;
+}
+
+.example-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.example-card:hover {
+  border-color: var(--active);
+  transform: translateY(-1px);
+}
+
+.example-topic {
+  font-weight: 600;
+}
+
+.example-title {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.example-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin-top: auto;
+  padding-top: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- run pages --- */
+
+.run-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0 1.25rem;
+}
+
+.back {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--text);
+}
+
+.run-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.run-title h1 {
+  margin: 0;
+  font-size: clamp(1.3rem, 3vw, 1.7rem);
+  line-height: 1.25;
+}
+
+.run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.badge-pill,
+.status-pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.status-pill[data-tone='active'] {
+  border-color: var(--active);
+  color: var(--active);
+}
+
+.status-pill[data-tone='done'] {
+  border-color: var(--done-border);
+  color: var(--done);
+}
+
+.status-pill[data-tone='failed'] {
+  border-color: var(--failed);
+  color: var(--failed);
+}
+
+.run-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--failed);
+  border-radius: 10px;
+  background: var(--failed-bg);
+}
+
+.notice p {
+  margin: 0.25rem 0 0;
+}
+
+.error-text {
+  color: var(--failed);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  word-break: break-word;
+}

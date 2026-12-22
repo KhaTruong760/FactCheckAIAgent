@@ -69,6 +69,7 @@ export function derivePipeline(events: RunEvent[]): Pipeline {
   }
   let expected = 0 // research tasks in the current round
   let received = 0
+  let resumed = false // the stream starts mid-run, from the last checkpoint
 
   const enter = (name: NodeName) => {
     stages[name].state = 'active'
@@ -101,7 +102,8 @@ export function derivePipeline(events: RunEvent[]): Pipeline {
       case 'start':
         p.status = 'running'
         p.topic = ev.topic ?? p.topic
-        if (!ev.resumed) enter('plan')
+        resumed = ev.resumed
+        if (!resumed) enter('plan')
         break
 
       case 'progress':
@@ -115,6 +117,7 @@ export function derivePipeline(events: RunEvent[]): Pipeline {
           }
         } else if (ev.node === 'critique') {
           if (stages.critique.state !== 'active') enter('critique')
+          if (stages.research.state === 'active') finish('research') // only after a resume mid-research
           stages.critique.detail = ev.kind === 'start' ? `judging ${ev.claims} claims` : `flagged ${ev.flagged}`
         } else if (ev.node === 'ground_check') {
           if (ev.kind === 'downgraded') stages.ground_check.detail = `${ev.claim_ids.length} quotes not on their pages`
@@ -142,6 +145,10 @@ export function derivePipeline(events: RunEvent[]): Pipeline {
   }
 
   function onNode(ev: NodeEvent) {
+    if (resumed) {
+      // whatever ran before the resume isn't in this stream, but stages before this one did run
+      for (const s of STAGES.slice(0, STAGES.indexOf(ev.node))) if (stages[s].state !== 'failed') stages[s].state = 'done'
+    }
     switch (ev.node) {
       case 'plan': {
         const qs = ev.sub_questions ?? []
@@ -166,7 +173,10 @@ export function derivePipeline(events: RunEvent[]): Pipeline {
           }
         }
         for (const [cid, c] of claims) if (c) owner.set(cid, c.sub_question_id)
-        if (received >= expected) {
+        if (expected === 0) {
+          // resumed mid-research: how many branches are left is unknown, so wait for the critic
+          if (stages.research.state !== 'active') enter('research')
+        } else if (received >= expected) {
           for (const l of lanes.values()) if (l.state === 'active') l.state = 'done'
           finish('research', null)
           p.looping = null

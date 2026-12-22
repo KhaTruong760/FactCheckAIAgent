@@ -1,6 +1,7 @@
 // Headline numbers for a run: revision rounds, claims kept and dropped, sentences the
 // audit supports, cost and wall-clock time.
 import type { RunView } from '../api/types'
+import { clock } from '../pages/format'
 
 export function RunSummary({ run }: { run: RunView }) {
   const claims = Object.keys(run.claims).length
@@ -36,8 +37,6 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
     </div>
   )
 }
-
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 
 const compact = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n)

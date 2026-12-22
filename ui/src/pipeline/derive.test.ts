@@ -150,6 +150,25 @@ describe('derivePipeline', () => {
     expect(states(last)).toMatchObject({ write: 'done', audit: 'done', finalize: 'active' })
   })
 
+  it('picks up a stream resumed mid-research without counting stages twice', () => {
+    const resumed: RunEvent = { type: 'start', run_id: 'r', topic: null, mode: 'topic', resumed: true }
+    const mid = derivePipeline([resumed, research({ c1: claim('c1', 'q1') }), research({ c2: claim('c2', 'q2') })])
+    expect(states(mid)).toMatchObject({ plan: 'done', research: 'active', critique: 'pending' })
+    expect(mid.lanes.map((l) => [l.id, l.state])).toEqual([
+      ['q1', 'done'],
+      ['q2', 'done'],
+    ])
+
+    const after = derivePipeline([
+      resumed,
+      research({ c1: claim('c1', 'q1') }),
+      { type: 'progress', node: 'critique', kind: 'start', message: 'judging 2 claims', claims: 2 },
+      { type: 'node', ts: '', node: 'critique', verdicts: {} },
+    ])
+    expect(states(after)).toMatchObject({ plan: 'done', research: 'done', critique: 'done', ground_check: 'active' })
+    expect(after.stages.critique.entered).toBe(1)
+  })
+
   it('marks whatever was running as failed on an error', () => {
     const p = derivePipeline([
       start,
