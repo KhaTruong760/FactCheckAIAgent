@@ -168,3 +168,5 @@ def test_runs_from_the_cli_are_readable(make_client, tmp_path):
     body = make_client().get("/runs/cli1").json()
     assert body["status"] == "done" and body["markdown"]
     assert body["usage"]["by_node"] is None and body["usage"]["total"]["input_tokens"] == 6
+    # not timed by this server: wall-clock comes from the checkpoints instead
+    assert isinstance(body["elapsed_s"], float) and 0 <= body["elapsed_s"] < 5

@@ -14,6 +14,12 @@
   --loop: #b45309;
   --loop-dim: #e3c08f;
   --loop-bg: #fdf1e1;
+  --supported-bg: rgb(21 128 61 / 0.08);
+  --partial: #b45309;
+  --partial-bg: rgb(217 119 6 / 0.14);
+  --unsupported-bg: rgb(198 40 40 / 0.1);
+  --contradicted-bg: rgb(198 40 40 / 0.2);
+  --mark-bg: #fde68a;
 
   font-family: system-ui, sans-serif;
   line-height: 1.5;
@@ -37,6 +43,12 @@
     --loop: #f59e0b;
     --loop-dim: #7a5a26;
     --loop-bg: #3a2a12;
+    --supported-bg: rgb(74 222 128 / 0.08);
+    --partial: #f59e0b;
+    --partial-bg: rgb(245 158 11 / 0.16);
+    --unsupported-bg: rgb(248 113 113 / 0.13);
+    --contradicted-bg: rgb(248 113 113 / 0.25);
+    --mark-bg: #6b5714;
 
     color-scheme: dark;
   }

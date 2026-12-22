@@ -1,21 +1,32 @@
-// Temporary shell around the pipeline view: start a run, or replay a saved one with
-// ?demo. Steps D-E replace it with the report view and the landing page.
+// Temporary shell: start a run, or replay a saved one with ?demo, and show its pipeline
+// then its report. Step E replaces it with the landing page.
 import { useEffect, useMemo, useState, type SubmitEvent } from 'react'
 
 import { createRun } from './api/client'
-import type { Mode } from './api/types'
+import type { Mode, RunView } from './api/types'
 import { useRunEvents } from './api/useRunEvents'
 import { derivePipeline } from './pipeline/derive'
 import { EventLog } from './pipeline/EventLog'
 import { PipelineView } from './pipeline/PipelineView'
 import { parseTrace, traceToEvents, useReplay, type TimedEvent } from './pipeline/replay'
+import { ReportView } from './report/ReportView'
+import { RunSummary } from './report/RunSummary'
+import { UnverifiedPanel } from './report/UnverifiedPanel'
 
 const params = new URLSearchParams(location.search)
 
-async function loadDemo(): Promise<TimedEvent[]> {
+interface Demo {
+  timed: TimedEvent[]
+  run: RunView
+}
+
+async function loadDemo(): Promise<Demo> {
   // a real run (one revision round, one rewrite), until step E brings the saved examples
-  const { default: trace } = await import('./pipeline/fixtures/b44e39d6.jsonl?raw')
-  return traceToEvents('b44e39d6', 'the Great Barrier Reef bleaching', parseTrace(trace))
+  const [{ default: trace }, { default: run }] = await Promise.all([
+    import('./fixtures/b44e39d6.jsonl?raw'),
+    import('./fixtures/b44e39d6.run.json'),
+  ])
+  return { timed: traceToEvents(run.run_id, run.topic, parseTrace(trace)), run: run as RunView }
 }
 
 export default function App() {
@@ -23,11 +34,13 @@ export default function App() {
   const [mode, setMode] = useState<Mode>('topic')
   const [runId, setRunId] = useState<string | null>(params.get('run'))
   const [startError, setStartError] = useState<string | null>(null)
-  const [demo, setDemo] = useState<TimedEvent[] | null>(null)
+  const [demo, setDemo] = useState<Demo | null>(null)
   const live = useRunEvents(demo ? null : runId)
-  const replayed = useReplay(demo)
+  const replayed = useReplay(demo?.timed ?? null)
   const events = demo ? replayed : live.events
   const pipeline = useMemo(() => derivePipeline(events), [events])
+  // a replay shows its result once it has played through, as a live run would
+  const run = demo ? (replayed.length === demo.timed.length ? demo.run : null) : live.run
 
   const playDemo = () => void loadDemo().then(setDemo)
 
@@ -80,7 +93,15 @@ export default function App() {
           <EventLog events={events} />
         </>
       )}
-      {!demo && live.run?.markdown && <pre>{live.run.markdown}</pre>}
+      {run && (
+        <>
+          <RunSummary run={run} />
+          <div className="results">
+            {run.report ? <ReportView run={run} /> : <p className="run-status">No report was written.</p>}
+            <UnverifiedPanel run={run} />
+          </div>
+        </>
+      )}
     </main>
   )
 }

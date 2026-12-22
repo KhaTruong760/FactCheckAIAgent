@@ -24,6 +24,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -168,7 +169,19 @@ def create_app(nodes: dict | None = None, runs_dir: Path = Path("runs"), max_act
         rec, snap = runs.get(run_id), await snapshot(run_id)
         if rec is None and snap is None:
             raise HTTPException(404, f"No run {run_id!r}")
-        return to_jsonable_python(run_view(run_id, rec, snap))
+        view = run_view(run_id, rec, snap)
+        if rec is None:
+            view["elapsed_s"] = await checkpoint_span(run_id)
+        return to_jsonable_python(view)
+
+    async def checkpoint_span(run_id: str) -> float | None:
+        """Seconds from a run's first checkpoint to its last, for runs this process didn't
+        time itself. A run resumed later counts the time it sat stopped."""
+        times = [s.created_at async for s in api.state.graph.aget_state_history({"configurable": {"thread_id": run_id}})
+                 if s.created_at]
+        if len(times) < 2:
+            return None
+        return round((datetime.fromisoformat(max(times)) - datetime.fromisoformat(min(times))).total_seconds(), 1)
 
     @api.get("/runs/{run_id}/events")
     async def run_events(run_id: str, request: Request):

@@ -1,0 +1,363 @@
+/* Report view: verdict-tinted sentences, the quote card, sources, unverified claims,
+   run summary. Verdicts differ by underline style as well as color. */
+
+.results {
+  display: grid;
+  grid-template-columns: minmax(0, 46rem) minmax(16rem, 24rem);
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --- run summary --- */
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem;
+  margin: 1.5rem 0 0;
+}
+
+.tile {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 0.5rem 0.75rem;
+}
+
+.tile dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.tile dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile .sub {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* --- report --- */
+
+.report {
+  position: relative; /* the quote card is placed against it */
+  max-width: 46rem;
+  line-height: 1.7;
+}
+
+.report-title {
+  margin: 0 0 0.25rem;
+  font-size: 1.4rem;
+  line-height: 1.3;
+}
+
+.report h3 {
+  margin: 1.25rem 0 0.25rem;
+  font-size: 1.05rem;
+}
+
+.report-body p,
+.report-body ul,
+.report-body ol {
+  margin: 0.5rem 0;
+}
+
+.rating {
+  margin: 0.25rem 0;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  list-style: none;
+  margin: 0.5rem 0 0.75rem;
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legend .count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.legend .swatch {
+  width: 1.1rem;
+  height: 0.75rem;
+  border-radius: 2px;
+}
+
+.legend-hint {
+  flex-basis: 100%;
+}
+
+.sentence,
+.legend [data-label] .swatch {
+  background: var(--verdict-bg);
+  text-decoration: underline var(--verdict-line);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.sentence {
+  border-radius: 3px;
+  padding: 0.1em 0;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 0.15s;
+}
+
+.sentence:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 1px;
+}
+
+[data-label='SUPPORTED'] {
+  --verdict-bg: var(--supported-bg);
+  --verdict-line: transparent;
+  --verdict-strong: var(--done);
+}
+
+[data-label='PARTIAL'] {
+  --verdict-bg: var(--partial-bg);
+  --verdict-line: var(--partial);
+  --verdict-strong: var(--partial);
+  text-decoration-style: dashed;
+}
+
+[data-label='UNSUPPORTED'] {
+  --verdict-bg: var(--unsupported-bg);
+  --verdict-line: var(--failed);
+  --verdict-strong: var(--failed);
+  text-decoration-style: wavy;
+}
+
+[data-label='CONTRADICTED'] {
+  --verdict-bg: var(--contradicted-bg);
+  --verdict-line: var(--failed);
+  --verdict-strong: var(--failed);
+  text-decoration-style: double;
+}
+
+.legend [data-label='SUPPORTED'] .swatch {
+  box-shadow: inset 0 0 0 1px var(--done-border);
+}
+
+.sentence:hover,
+.sentence[data-open] {
+  outline: 1px solid var(--verdict-strong);
+}
+
+.cite {
+  font-size: 0.7em;
+  line-height: 0;
+  margin-left: 0.1em;
+}
+
+.cite a {
+  color: var(--active);
+  text-decoration: none;
+}
+
+.cite a:hover {
+  text-decoration: underline;
+}
+
+/* --- quote card --- */
+
+.quote-card {
+  position: absolute;
+  z-index: 10;
+  box-sizing: border-box; /* the width includes padding: never wider than the report */
+  width: min(28rem, 100%);
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--verdict-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* touch screens: a sheet along the bottom edge instead of a card under the sentence */
+@media (hover: none) and (max-width: 640px) {
+  .quote-card {
+    position: fixed;
+    top: auto !important;
+    left: 0.5rem !important;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    width: auto;
+    max-height: 50vh;
+  }
+}
+
+.quote-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+}
+
+.quote-source {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.quote-source:hover {
+  text-decoration: underline;
+}
+
+.quote-source .num {
+  color: var(--active);
+}
+
+.close {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.excerpt {
+  margin: 0.5rem 0 0;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+  white-space: pre-line;
+}
+
+.excerpt mark {
+  background: var(--mark-bg);
+  color: var(--text);
+  border-radius: 2px;
+  padding: 0 0.1em;
+}
+
+.note {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.chip {
+  display: inline-block;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--verdict-bg, var(--border));
+  color: var(--verdict-strong, var(--text));
+}
+
+.domain,
+.date {
+  font-size: 0.8em;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* --- sources --- */
+
+.sources {
+  margin-top: 1.5rem;
+  font-size: 0.85rem;
+}
+
+.sources ol {
+  padding-left: 1.5rem;
+}
+
+.sources li:target {
+  background: var(--mark-bg);
+}
+
+.sources a {
+  color: var(--text);
+}
+
+/* --- could not verify --- */
+
+.unverified {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 0.75rem 1rem;
+  font-size: 0.85rem;
+}
+
+.unverified h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.unverified .count {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.unverified .hint {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+.unverified ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.unverified li {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.unverified li:first-child {
+  margin-top: 0.6rem;
+}
+
+.unverified .claim {
+  margin: 0;
+  font-weight: 500;
+}
+
+.unverified .why {
+  margin: 0.25rem 0;
+  color: var(--muted);
+}
+
+.unverified a.domain {
+  text-decoration: none;
+}

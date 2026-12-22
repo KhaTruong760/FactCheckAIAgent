@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Label, RunEvent, SentenceVerdict, Verdict } from '../api/types'
 import { derivePipeline, type Pipeline } from './derive'
-import trace from './fixtures/b44e39d6.jsonl?raw'
+import trace from '../fixtures/b44e39d6.jsonl?raw'
 import { logLine } from './log'
 import { parseTrace, traceToEvents } from './replay'
 
