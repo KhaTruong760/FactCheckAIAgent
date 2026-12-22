@@ -1,0 +1,369 @@
+/* Live pipeline view. Wide screens: the graph left to right, loops drawn under the
+   stages they span. Narrow screens: stages stacked, loops as notes below them. */
+
+.pipeline {
+  display: grid;
+  /* plan → research → critique → ground_check → write → audit → finalize */
+  grid-template-columns:
+    minmax(5.5rem, 1fr) auto minmax(15rem, 2.6fr) auto minmax(6rem, 1fr) auto minmax(6.5rem, 1fr)
+    auto minmax(5.5rem, 1fr) auto minmax(6rem, 1fr) auto minmax(6rem, 1fr);
+  align-items: start;
+  column-gap: 0.25rem;
+  row-gap: 0.5rem;
+}
+
+.arrow {
+  align-self: start;
+  padding-top: 0.6rem;
+  color: var(--muted);
+}
+
+/* --- stages --- */
+
+.stage {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  background: var(--surface);
+  min-width: 0;
+  transition: border-color 0.3s, background-color 0.3s, opacity 0.3s;
+}
+
+.stage[data-state='pending'] {
+  opacity: 0.55;
+}
+
+.stage[data-state='active'] {
+  border-color: var(--active);
+  background: var(--active-bg);
+  box-shadow: 0 0 0 3px var(--active-ring);
+}
+
+.stage[data-state='done'] {
+  border-color: var(--done-border);
+}
+
+.stage[data-state='failed'] {
+  border-color: var(--failed);
+  background: var(--failed-bg);
+}
+
+.stage-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.stage-name {
+  white-space: nowrap;
+}
+
+.stage-detail {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.dot {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+}
+
+[data-state='active'] > .stage-head .dot,
+.lane[data-state='active'] .lane-head::before {
+  border-color: var(--active);
+  background: var(--active);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+[data-state='done'] > .stage-head .dot {
+  border-color: var(--done);
+  background: var(--done);
+}
+
+[data-state='failed'] > .stage-head .dot {
+  border-color: var(--failed);
+  background: var(--failed);
+}
+
+.badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--border);
+  color: var(--text);
+}
+
+.badge-loop {
+  background: var(--loop-bg);
+  color: var(--loop);
+}
+
+/* --- research lanes --- */
+
+.lanes {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.lane {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.3rem 0.45rem;
+  background: var(--bg);
+  font-size: 0.8rem;
+  transition: border-color 0.3s, opacity 0.3s;
+}
+
+.lane[data-state='active'] {
+  border-color: var(--active);
+}
+
+.lane[data-state='failed'] {
+  border-color: var(--failed);
+}
+
+/* sub-questions sitting out a revision round */
+.lane[data-idle] {
+  opacity: 0.45;
+}
+
+.lane-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.lane-head::before {
+  content: '';
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+}
+
+.lane[data-state='done'] .lane-head::before {
+  border-color: var(--done);
+  background: var(--done);
+}
+
+.lane[data-state='failed'] .lane-head::before {
+  border-color: var(--failed);
+  background: var(--failed);
+}
+
+.lane-status {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lane-text {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.meter {
+  height: 3px;
+  margin-top: 0.3rem;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--active);
+  transition: width 0.4s;
+}
+
+/* --- loop-back edges, drawn as a bracket under the stages they span --- */
+
+.loop {
+  grid-row: 2;
+  position: relative;
+  height: 1.4rem;
+  border: 2px dashed var(--border);
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  margin: 0 1.5rem;
+  transition: border-color 0.3s;
+}
+
+.loop-revision {
+  grid-column: 3 / 8; /* research .. ground_check */
+}
+
+.loop-rewrite {
+  grid-column: 9 / 12; /* write .. audit */
+}
+
+.loop-arrow {
+  position: absolute;
+  left: -0.45rem;
+  top: -0.85rem;
+  font-size: 0.85rem;
+  line-height: 1;
+  color: var(--border);
+}
+
+.loop-label {
+  position: absolute;
+  top: calc(100% + 0.15rem);
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.loop[data-used] {
+  border-color: var(--loop-dim);
+}
+
+.loop[data-used] .loop-arrow {
+  color: var(--loop-dim);
+}
+
+.loop[data-used] .loop-label {
+  color: var(--loop);
+}
+
+.loop[data-active] {
+  border-color: var(--loop);
+  border-style: solid;
+  animation: loop-glow 1.2s ease-in-out infinite;
+}
+
+.loop[data-active] .loop-arrow,
+.loop[data-active] .loop-label {
+  color: var(--loop);
+  font-weight: 600;
+}
+
+/* room for the loop labels */
+.pipeline::after {
+  content: '';
+  grid-row: 3;
+  height: 1rem;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes loop-glow {
+  50% {
+    border-color: var(--loop-dim);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pipeline *,
+  .pipeline *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (max-width: 960px) {
+  .pipeline {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+
+  .arrow {
+    padding: 0;
+    text-align: center;
+    transform: rotate(90deg);
+  }
+
+  .loop {
+    grid-row: auto;
+    grid-column: 1;
+    height: auto;
+    margin: 0.25rem 0 0;
+    padding: 0.3rem 0.5rem;
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+  }
+
+  .loop-arrow {
+    position: static;
+    margin-right: 0.35rem;
+  }
+
+  .loop-label {
+    position: static;
+    text-align: left;
+  }
+
+  .pipeline::after {
+    display: none;
+  }
+}
+
+/* --- event log --- */
+
+.event-log {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0.5rem 0.75rem;
+  max-height: 14rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+}
+
+.event-log li {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.1rem 0;
+}
+
+.log-node {
+  flex: none;
+  width: 7.5rem;
+  color: var(--muted);
+}
+
+.event-log [data-tone='done'] .log-text {
+  color: var(--done);
+}
+
+.event-log [data-tone='loop'] .log-text {
+  color: var(--loop);
+  font-weight: 600;
+}
+
+.event-log [data-tone='error'] .log-text {
+  color: var(--failed);
+}
+
+@media (max-width: 480px) {
+  .log-node {
+    width: 5.5rem;
+  }
+}

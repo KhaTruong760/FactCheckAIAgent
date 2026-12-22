@@ -1,26 +1,47 @@
-// Temporary dev screen: start a run and watch its raw events. Steps C-E replace it
-// with the pipeline view, the report and the landing page.
-import { useState, type FormEvent } from 'react'
+// Temporary shell around the pipeline view: start a run, or replay a saved one with
+// ?demo. Steps D-E replace it with the report view and the landing page.
+import { useEffect, useMemo, useState, type SubmitEvent } from 'react'
 
 import { createRun } from './api/client'
 import type { Mode } from './api/types'
 import { useRunEvents } from './api/useRunEvents'
+import { derivePipeline } from './pipeline/derive'
+import { EventLog } from './pipeline/EventLog'
+import { PipelineView } from './pipeline/PipelineView'
+import { parseTrace, traceToEvents, useReplay, type TimedEvent } from './pipeline/replay'
 
-const initialRunId = new URLSearchParams(location.search).get('run')
+const params = new URLSearchParams(location.search)
+
+async function loadDemo(): Promise<TimedEvent[]> {
+  // a real run (one revision round, one rewrite), until step E brings the saved examples
+  const { default: trace } = await import('./pipeline/fixtures/b44e39d6.jsonl?raw')
+  return traceToEvents('b44e39d6', 'the Great Barrier Reef bleaching', parseTrace(trace))
+}
 
 export default function App() {
   const [topic, setTopic] = useState('')
   const [mode, setMode] = useState<Mode>('topic')
-  const [runId, setRunId] = useState<string | null>(initialRunId)
+  const [runId, setRunId] = useState<string | null>(params.get('run'))
   const [startError, setStartError] = useState<string | null>(null)
-  const { events, status, run, error } = useRunEvents(runId)
+  const [demo, setDemo] = useState<TimedEvent[] | null>(null)
+  const live = useRunEvents(demo ? null : runId)
+  const replayed = useReplay(demo)
+  const events = demo ? replayed : live.events
+  const pipeline = useMemo(() => derivePipeline(events), [events])
 
-  async function start(e: FormEvent) {
+  const playDemo = () => void loadDemo().then(setDemo)
+
+  useEffect(() => {
+    if (params.has('demo')) playDemo()
+  }, [])
+
+  async function start(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
     setStartError(null)
     try {
       const { run_id } = await createRun({ topic, mode })
       history.replaceState(null, '', `?run=${run_id}`) // reload keeps watching this run
+      setDemo(null)
       setRunId(run_id)
     } catch (err) {
       setStartError(err instanceof Error ? err.message : String(err))
@@ -37,23 +58,29 @@ export default function App() {
           <option value="claim">Claim</option>
         </select>
         <button disabled={topic.trim().length < 3}>Check</button>
+        <button type="button" onClick={playDemo}>
+          Replay an example
+        </button>
       </form>
       {startError && <p className="error">{startError}</p>}
 
-      {runId && (
-        <p>
-          Run <code>{runId}</code>: {status}
-          {error && <span className="error"> ({error})</span>}
-        </p>
+      {demo ? (
+        <p className="run-status">Replay of a saved run: {pipeline.topic}</p>
+      ) : (
+        runId && (
+          <p className="run-status">
+            Run <code>{runId}</code>: {live.status}
+            {live.error && <span className="error"> ({live.error})</span>}
+          </p>
+        )
       )}
-      <ol className="log">
-        {events.map((e, i) => (
-          <li key={i}>
-            <b>{e.type}</b> {e.type === 'progress' ? e.message : e.type === 'node' ? e.node : ''}
-          </li>
-        ))}
-      </ol>
-      {run?.markdown && <pre>{run.markdown}</pre>}
+      {events.length > 0 && (
+        <>
+          <PipelineView pipeline={pipeline} />
+          <EventLog events={events} />
+        </>
+      )}
+      {!demo && live.run?.markdown && <pre>{live.run.markdown}</pre>}
     </main>
   )
 }

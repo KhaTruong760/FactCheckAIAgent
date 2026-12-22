@@ -1,33 +1,88 @@
 :root {
+  --bg: #ffffff;
+  --surface: #f7f7f8;
+  --text: #1c1d21;
+  --muted: #6b6f7b;
+  --border: #dcdde2;
+  --active: #2563eb;
+  --active-bg: #eef3ff;
+  --active-ring: rgb(37 99 235 / 0.15);
+  --done: #15803d;
+  --done-border: #b7dcc3;
+  --failed: #c62828;
+  --failed-bg: #fdecec;
+  --loop: #b45309;
+  --loop-dim: #e3c08f;
+  --loop-bg: #fdf1e1;
+
   font-family: system-ui, sans-serif;
   line-height: 1.5;
-  color-scheme: light dark;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161a;
+    --surface: #1d1f24;
+    --text: #e7e8ec;
+    --muted: #9a9eaa;
+    --border: #353841;
+    --active: #6c9cff;
+    --active-bg: #1b2440;
+    --active-ring: rgb(108 156 255 / 0.18);
+    --done: #4ade80;
+    --done-border: #2b5a3c;
+    --failed: #f87171;
+    --failed-bg: #3a1c1f;
+    --loop: #f59e0b;
+    --loop-dim: #7a5a26;
+    --loop-bg: #3a2a12;
+
+    color-scheme: dark;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
 }
 
 main {
-  max-width: 48rem;
-  margin: 2rem auto;
+  max-width: 88rem;
+  margin: 1.5rem auto;
   padding: 0 1rem;
 }
 
 form {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
+  max-width: 48rem;
 }
 
 form input {
   flex: 1;
+  min-width: 12rem;
 }
 
-.log {
-  font-family: ui-monospace, monospace;
-  font-size: 0.85rem;
+.run-status {
+  color: var(--muted);
 }
 
 .error {
-  color: #c62828;
+  color: var(--failed);
 }
 
 pre {
   white-space: pre-wrap;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
