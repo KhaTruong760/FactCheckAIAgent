@@ -64,3 +64,37 @@ def accuracy(gold: list[str], pred: list[str]) -> float:
 def partial_as_supported(pred: list[str]) -> list[str]:
     """Lenient scoring: datasets with no PARTIAL gold read a PARTIAL verdict as SUPPORTED."""
     return ["SUPPORTED" if p == "PARTIAL" else p for p in pred]
+
+
+# Calibration metrics. Each takes parallel lists, one entry per prediction: the stated
+# probability that it is right, and whether it was.
+
+def reliability_bins(confidence: list[float], correct: list[bool], n_bins: int = 10) -> list[dict[str, float]]:
+    """Group predictions into equal-width confidence bins, for a reliability diagram.
+    Bins are [lo, hi), except the last, which includes 1.0. Empty bins are left out."""
+    if len(confidence) != len(correct):
+        raise ValueError(f"{len(confidence)} confidences but {len(correct)} outcomes")
+    if n_bins < 1:
+        raise ValueError(f"n_bins must be at least 1, got {n_bins}")
+    groups: dict[int, list[tuple[float, bool]]] = {}
+    for c, ok in zip(confidence, correct):
+        if not 0.0 <= c <= 1.0:
+            raise ValueError(f"confidence {c} is not between 0 and 1")
+        groups.setdefault(min(int(c * n_bins), n_bins - 1), []).append((c, ok))
+    return [
+        {
+            "lo": i / n_bins,
+            "hi": (i + 1) / n_bins,
+            "count": len(group),
+            "confidence": mean([c for c, _ in group]),
+            "accuracy": mean([float(ok) for _, ok in group]),
+        }
+        for i, group in sorted(groups.items())
+    ]
+
+
+def ece(confidence: list[float], correct: list[bool], n_bins: int = 10) -> float:
+    """Expected calibration error: the mean gap between confidence and accuracy per bin,
+    weighted by bin size. 0 is perfect. The value depends on n_bins, so compare like with like."""
+    bins = reliability_bins(confidence, correct, n_bins)
+    return sum(b["count"] * abs(b["confidence"] - b["accuracy"]) for b in bins) / len(confidence) if bins else 0.0
