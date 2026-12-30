@@ -62,7 +62,8 @@ def batches(rows: list[dict]) -> list[list[dict]]:
 def audit_inputs(batch: list[dict]) -> tuple[list[str], dict[str, Claim], dict[str, Evidence]]:
     """Each row as a sentence citing a claim that rests on the row's pages."""
     now = datetime.now(timezone.utc)
-    evidence = {p["id"]: Evidence(id=p["id"], url=p["url"], title=p["title"], published_at=None, retrieved_at=now,
+    evidence = {p["id"]: Evidence(id=p["id"], url=p["url"], title=p["title"],
+                                  published_at=p.get("published_at"), retrieved_at=now,
                                   text=p["text"], domain_score=domain_score(p["url"]))
                 for r in batch for p in r["pages"]}
     claims = {f"r{i}": Claim(id=f"r{i}", text=r["text"], evidence_ids=r["evidence_ids"], sub_question_id="replay")

@@ -63,6 +63,7 @@ def pairs_from_run(run_id: str, history: list[dict]) -> tuple[list[dict], list[d
         return {"stratum": stratum, "run_id": run_id, "topic": final.get("topic", ""), "text": text,
                 "evidence_ids": eids,
                 "pages": [{"id": eid, "title": evidence[eid].title, "url": evidence[eid].url,
+                           "published_at": evidence[eid].published_at and evidence[eid].published_at.isoformat(),
                            "text": evidence[eid].text} for eid in eids],
                 "pipeline_label": pipeline_label}
 
@@ -158,7 +159,7 @@ def show(row: dict, done: int, total: int) -> None:
     print(f"[{done + 1}/{total}] {row['id']}   topic: {row['topic']}\n")
     print(f"\033[1mCLAIM\033[0m  {row['text']}\n")
     for page in row["pages"]:
-        print(f"\033[1m── {page['id']}\033[0m  {page['title']}  ({page['url']})")
+        print(f"\033[1m── {page['id']}\033[0m  {page['title']}  ({page['url']})  published {page.get('published_at') or 'unknown'}")
         for s in excerpts(page["text"], row["text"]):
             print(f"   … {s}")
         print()
@@ -184,7 +185,7 @@ def label(out: Path) -> None:
             key = ask("label [s]upported [p]artial [u]nsupported [c]ontradicted · [f]ull page · "
                       "[n]ext (skip for now) · [q]uit > ", set(LABELS) | {"f", "n", "q"})
             if key == "f":
-                pydoc.pager("\n\n".join(f"== {p['id']}  {p['title']}\n{p['url']}\n\n{p['text']}" for p in row["pages"]))
+                pydoc.pager("\n\n".join(f"== {p['id']}  {p['title']}\n{p['url']}\npublished {p.get('published_at') or 'unknown'}\n\n{p['text']}" for p in row["pages"]))
                 show(row, done, total)
                 continue
             break

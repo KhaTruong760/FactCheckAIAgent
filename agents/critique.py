@@ -36,7 +36,7 @@ from schemas import Claim, Evidence, Usage, Verdict
 from tools.retrieve_tool import make_retrieve_tool
 
 NEEDS_EVIDENCE = {"SUPPORTED", "PARTIAL", "CONTRADICTED"}  # labels that must point at a page
-PROMPT = "critic_v2"
+PROMPT = "critic_v4"  # v2 plus the publication date; v3 was tried and dropped (DECISIONS.md D5)
 NO_VERDICT = "Critic returned no verdict for this claim."  # reason prefix when the model skipped a claim
 RETRIEVE_DESCRIPTION = """Search the source pages of the claims you are judging for the passages most relevant to a query.
 
@@ -147,7 +147,9 @@ def render_input(claims: list[Claim], evidence: dict[str, Evidence]) -> str:
     lines = ["<sources>"]
     for eid in page_ids:
         ev = evidence[eid]
-        lines.append(f"<untrusted_document id={quoteattr(eid)} source={quoteattr(ev.url)}>\n"
+        # the researcher sees this date (fetch_page) and writes it into claims, so the critic needs it too
+        published = f' published="{ev.published_at.isoformat()}"' if ev.published_at else ""
+        lines.append(f"<untrusted_document id={quoteattr(eid)} source={quoteattr(ev.url)}{published}>\n"
                      f"{escape(ev.text)}\n</untrusted_document>")
     lines += ["</sources>", "", "<claims>"]
     for c in claims:

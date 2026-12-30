@@ -24,6 +24,7 @@ Judge it against **those pages only**: not whether it's true, not what you know,
 - One obvious inference step counts as stated ("knockout impairs Y" states "X is required for Y"); two or more steps is UNSUPPORTED.
 - Dropped hedge or attribution ("causes" for "may cause"; "according to X" dropped): PARTIAL.
 - Claim more specific than the source ("Passeriformes" vs "birds"): PARTIAL.
+- The page's `published` date counts as part of the page: it dates the article itself and settles "today" or "on Friday". It doesn't date other events. (Added 2026-12-30; rows labelled before then were judged without seeing it.)
 - Empty, paywalled or broken page text: UNSUPPORTED, note `page_unusable`.
 
 Add a new ruling here the first time a new kind of case comes up, and stick to it.
