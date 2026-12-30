@@ -118,3 +118,24 @@ def test_add_appends_rows_from_new_runs_and_keeps_labels(tmp_path, monkeypatch):
     assert rows[0]["label"] == "SUPPORTED" and rows[0]["id"] == "cit-001"
     assert [r["id"] for r in rows[1:]] == ["cit-002", "cit-003", "cit-004"]
     assert {r["run_id"] for r in rows[1:]} == {"new"}  # the already-sampled run is not sampled again
+
+
+def test_ids_relabel_only_those_rows_and_keep_the_old_label_until_done(tmp_path, monkeypatch):
+    path = tmp_path / "c.jsonl"
+    page = {"id": "e1", "title": "t", "url": "u", "text": "Page text.", "published_at": "2026-07-04"}
+    write_rows(path, [{"id": i, "topic": "t", "text": "Claim.", "pages": [page], "label": lab, "evidence_id": None,
+                       "quote": "", "certainty": None, "note": ""}
+                      for i, lab in (("cit-1", "SUPPORTED"), ("cit-2", "UNSUPPORTED"), ("cit-3", None))])
+
+    def answer(*keys):
+        it = iter(keys)
+        monkeypatch.setattr("builtins.input", lambda _: next(it))
+
+    answer("q")
+    label(path, ["cit-2"])
+    assert [r["label"] for r in read_rows(path)] == ["SUPPORTED", "UNSUPPORTED", None]
+    answer("s", "Page text.", "s", "date seen")
+    label(path, ["cit-2"])
+    assert [r["label"] for r in read_rows(path)] == ["SUPPORTED", "SUPPORTED", None]
+    with pytest.raises(SystemExit, match="cit-9"):
+        label(path, ["cit-9"])

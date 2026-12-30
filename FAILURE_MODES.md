@@ -8,7 +8,7 @@ is still open. Newest first. Add an entry when a run or an eval turns up a new o
 | [F1](#f1-the-quote-check-rejected-real-quotes) | The quote check rejected real quotes | 2026-12-30 | Fixed |
 | [F2](#f2-the-report-can-mislead-by-leaving-things-out) | The report can mislead by leaving things out | 2026-12-30 | Open; its known cause is fixed |
 | [F3](#f3-the-critic-is-confident-when-it-is-wrong) | The Critic is confident when it is wrong | 2026-12-29 | Open |
-| [F4](#f4-the-critic-doubts-dates-it-was-never-shown) | The Critic doubts dates it was never shown | 2026-12-29 | Fixed; side effects being checked |
+| [F4](#f4-the-critic-doubts-dates-it-was-never-shown) | The Critic doubts dates it was never shown | 2026-12-29 | Fixed |
 | [F5](#f5-the-audit-judge-misses-most-bad-citations) | The audit judge misses most bad citations | 2026-12-21 | Open |
 
 Evidence for F1, F2 and F4 is real run `f4f77ee0` ("the Great Barrier Reef bleaching",
@@ -96,22 +96,29 @@ what it can and can't settle.
 
 | | Before (`critic_v2`) | After (`critic_v4`) |
 |---|---|---|
-| Good claims passed (of 140) | 121 | 133 |
-| Bad claims passed (of 10) | 5 | 8 |
+| Good claims passed (of 142) | 121 | 135 |
+| Bad claims passed (of 8) | 5 | 6 |
 | Claims marked PARTIAL, so sent to review | 20 | 7 |
 
+The labels are as corrected on 2026-12-30. Three claims first labelled UNSUPPORTED (`cit-037`,
+`cit-098`, `cit-123`) contain a date that only the metadata gives, and the labelling tool hadn't
+shown that date either. Seeing it, the labeller changed two to SUPPORTED and `cit-098` to PARTIAL
+(unsure), which is the one extra bad claim passed.
+
+On SciFact, whose pages have no dates, the longer prompt had no visible side effect: strict
+macro-F1 was 0.765 against 0.756 before, with 4 of 99 labels changed.
+
 **Still open.**
-- The 3 extra bad claims (`cit-037`, `cit-098`, `cit-123`) all contain a date that only the
-  metadata gives, and the labelling tool didn't show that date either. The labels may be wrong
-  rather than the Critic; they need a second look by a person.
+- Only the claims that looked wrong after the fix were relabelled, which favours the fix. The other
+  labels, and those of the chatbot and single-agent sets, were made without seeing dates.
 - One run each way, so a few of the changes are chance. Some changed labels have nothing to do
   with dates.
 - The prompt's examples were written knowing which claims had failed, so expect a smaller gain
   on new claims.
-- Not yet checked on SciFact, whose pages have no dates, for side effects of the longer prompt.
 - Metadata dates can be wrong: one UNESCO page is stored as 2026-01-01.
 
-**Evidence.** `evals/results/critic_citations_2026-12-29.jsonl` and `critic_citations_2026-12-30.jsonl`.
+**Evidence.** `evals/results/critic_citations_2026-12-29.jsonl` and `critic_citations_2026-12-30.jsonl`;
+SciFact: `critic_2026-12-10.md` and `critic_2026-12-30.md`.
 
 ## F5. The audit judge misses most bad citations
 

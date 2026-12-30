@@ -219,8 +219,15 @@ def judge(out: Path, limit: int | None, concurrency: int) -> None:
     print(f"{len(rows)} verdicts, ${usage.cost_usd:.2f} -> {out}")
 
 
+def with_current_gold(rows: list[dict], path: Path = CITATIONS) -> list[dict]:
+    """Predictions store the gold label of the day they were made; use the gold set's label as it is now,
+    so relabelling a citation counts without paying for the Critic again. SciFact rows aren't in it."""
+    labels = {r["id"]: r["label"] for r in read_rows(path) if r["label"]}
+    return [{**r, "gold": labels.get(r["id"], r["gold"])} for r in rows]
+
+
 def report(preds: Path, out: Path) -> None:
-    all_rows = read_rows(preds)
+    all_rows = with_current_gold(read_rows(preds))
     rows = [r for r in all_rows if r["label"] != ERROR]
     if min(sum(map(supported, rows)), sum(not supported(r) for r in rows)) < 2:
         raise SystemExit(f"{preds} needs at least 2 supported and 2 unsupported claims")

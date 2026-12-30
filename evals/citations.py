@@ -175,10 +175,18 @@ def ask(prompt: str, choices: set[str] | None = None, default: str = "") -> str:
         print(f"  choose one of: {', '.join(sorted(choices))}")
 
 
-def label(out: Path) -> None:
+def label(out: Path, ids: list[str] | None = None) -> None:
+    """Label the unlabelled rows, or relabel just the rows in `ids`. A row keeps its old label until the new one is in."""
     rows = read_rows(out)
-    todo = [r for r in rows if r["label"] is None]
-    total, done = len(rows), len(rows) - len(todo)
+    if ids:
+        missing = set(ids) - {r["id"] for r in rows}
+        if missing:
+            raise SystemExit(f"Not in {out}: {', '.join(sorted(missing))}")
+        todo = [r for r in rows if r["id"] in ids]
+        total, done = len(todo), 0
+    else:
+        todo = [r for r in rows if r["label"] is None]
+        total, done = len(rows), len(rows) - len(todo)
     for row in todo:
         show(row, done, total)
         while True:
@@ -210,7 +218,7 @@ def label(out: Path) -> None:
                    note=ask("note (optional) > "))
         write_rows(out, rows)  # save after every row, so quitting or a crash loses nothing
         done += 1
-    print(f"{sum(r['label'] is not None for r in rows)}/{total} labelled in {out}")
+    print(f"{sum(r['label'] is not None for r in rows)}/{len(rows)} labelled in {out}")
 
 
 # --- stats ---
@@ -351,7 +359,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--flagged", type=int, default=15, help="Critic-flagged claims to sample")
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--add", action="store_true", help="append rows from runs not in the file yet; keep labels")
-    sub.add_parser("label", help="label unlabelled rows interactively")
+    lab = sub.add_parser("label", help="label unlabelled rows interactively")
+    lab.add_argument("--ids", nargs="+", metavar="ID", help="relabel these rows instead, e.g. cit-037")
     sub.add_parser("stats", help="label counts and citation precision")
     r = sub.add_parser("report", help="pipeline vs chatbot citation precision -> evals/results/")
     r.add_argument("--single-agent", type=Path, default=OUT.parent / "single_agent.jsonl")
@@ -362,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "sample":
         sample(args.runs_dir, args.data, args.random, args.flagged, args.seed, args.add)
     elif args.cmd == "label":
-        label(args.data)
+        label(args.data, args.ids)
     elif args.cmd == "report":
         report({"pipeline": args.data, "single agent": args.single_agent, "chatbot": args.chatbot}, args.out)
     else:
