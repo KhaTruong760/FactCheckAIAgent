@@ -9,7 +9,7 @@ from graph.builder import (
     route_after_research,
 )
 from graph.context import RunContext
-from schemas import RevisionRequest, SentenceVerdict, SubQuestion
+from schemas import Claim, RevisionRequest, SentenceVerdict, SubQuestion, Verdict
 
 SUB_QUESTIONS = [SubQuestion(id="q1", text="one"), SubQuestion(id="q2", text="two")]
 
@@ -49,14 +49,44 @@ def test_research_skips_critique_without_critic():
 
 # --- route_after_ground_check ---
 
+REVIEWED = FakeRuntime(RunContext(review=True))
+
+
+def _checked(*labels):
+    """State after ground_check asked for no revision, with one claim per label."""
+    ids = [f"c{i}" for i in range(len(labels))]
+    return {
+        "revision_requests": [],
+        "claims": {cid: Claim(id=cid, text="t", evidence_ids=[], sub_question_id="q1") for cid in ids},
+        "verdicts": {cid: Verdict(claim_id=cid, label=label, confidence=0.7, quote="", evidence_id=None, reason="r")
+                     for cid, label in zip(ids, labels)},
+    }
+
+
 def test_no_revision_requests_goes_to_write():
-    assert route_after_ground_check({"revision_requests": []}) == "write"
+    assert route_after_ground_check(_checked("SUPPORTED"), REVIEWED) == "write"
+
+
+def test_partial_claims_go_to_review_only_when_the_run_has_a_reviewer():
+    assert route_after_ground_check(_checked("SUPPORTED", "PARTIAL"), REVIEWED) == "review"
+    assert route_after_ground_check(_checked("SUPPORTED", "PARTIAL"), FakeRuntime()) == "write"
+
+
+def test_other_failing_labels_are_not_reviewed():
+    assert route_after_ground_check(_checked("UNSUPPORTED", "CONTRADICTED"), REVIEWED) == "write"
+
+
+def test_revision_comes_before_review():
+    req = RevisionRequest(round=1, sub_question_id="q2", claim_ids=["c"], missing="m")
+    state = {**_checked("PARTIAL"), "run_id": "r1", "round": 1, "sub_questions": SUB_QUESTIONS,
+             "revision_requests": [req]}
+    assert [s.node for s in route_after_ground_check(state, REVIEWED)] == ["research"]
 
 
 def test_revision_requests_resend_only_their_sub_questions():
     req = RevisionRequest(round=1, sub_question_id="q2", claim_ids=["c"], missing="m")
     sends = route_after_ground_check(
-        {"run_id": "r1", "round": 1, "sub_questions": SUB_QUESTIONS, "revision_requests": [req]})
+        {"run_id": "r1", "round": 1, "sub_questions": SUB_QUESTIONS, "revision_requests": [req]}, FakeRuntime())
     assert [(s.node, s.arg) for s in sends] == [
         ("research", {"run_id": "r1", "round": 1, "sub_question": SUB_QUESTIONS[1], "revision": req})]
 

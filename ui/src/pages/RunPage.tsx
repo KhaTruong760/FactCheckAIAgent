@@ -1,5 +1,6 @@
 // A run on the API: its pipeline live while it streams, then its results. A run that
-// failed or was interrupted (server restart, Ctrl-C in the CLI) can be resumed here.
+// failed or was interrupted (server restart, Ctrl-C in the CLI) can be resumed here, and
+// one paused for human review gets its decisions here.
 import { useEffect, useMemo, useState } from 'react'
 
 import { resumeRun } from '../api/client'
@@ -8,6 +9,7 @@ import { derivePipeline } from '../pipeline/derive'
 import { EventLog } from '../pipeline/EventLog'
 import { PipelineView } from '../pipeline/PipelineView'
 import { RunResults } from '../report/RunResults'
+import { ReviewPanel } from './ReviewPanel'
 import { RunHeader, type Tone } from './RunHeader'
 import './pages.css'
 
@@ -17,13 +19,14 @@ const STATUS: Record<StreamStatus, [string, Tone]> = {
   live: ['Running', 'active'],
   reconnecting: ['Reconnecting…', 'muted'],
   running: ['Running', 'active'],
+  review: ['Waiting for review', 'waiting'],
   done: ['Done', 'done'],
   failed: ['Failed', 'failed'],
   interrupted: ['Interrupted', 'failed'],
 }
 
 export function RunPage({ id }: { id: string }) {
-  const [attempt, setAttempt] = useState(0) // bumped by a resume: follow the run's new stream
+  const [attempt, setAttempt] = useState(0) // bumped by a resume or review: follow the run's new stream
   const [resuming, setResuming] = useState(false)
   const [resumeError, setResumeError] = useState<string | null>(null)
   const live = useRunEvents(id, attempt)
@@ -68,6 +71,10 @@ export function RunPage({ id }: { id: string }) {
         </div>
       )}
 
+      {live.status === 'review' && live.run && (
+        <ReviewPanel run={live.run} onSubmitted={() => setAttempt((a) => a + 1)} />
+      )}
+
       {live.events.length > 0 ? (
         <>
           <PipelineView pipeline={pipeline} />
@@ -78,7 +85,7 @@ export function RunPage({ id }: { id: string }) {
       )}
 
       {live.status === 'failed' && !live.run && live.error && <p className="error">{live.error}</p>}
-      {live.run && <RunResults run={live.run} />}
+      {live.run && live.status !== 'review' && <RunResults run={live.run} />}
     </div>
   )
 }

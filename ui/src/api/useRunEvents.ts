@@ -36,12 +36,13 @@ function reducer(state: RunStream, action: Action): RunStream {
 }
 
 /**
- * Follow a run's SSE stream until it finishes, then fetch the full run.
+ * Follow a run's SSE stream until it finishes or pauses for review, then fetch the full run.
  *
  * A run with no live events on this server (started by the CLI or before a restart)
  * gets a 404 on the stream; the hook then falls back to GET /runs/{id}, so it can
  * open any run in the checkpoint store. Bump `attempt` to follow the same run again
- * after resuming it: the server starts a fresh event log for the resumed part.
+ * after resuming it (the server starts a fresh event log for the resumed part) or after
+ * reviewing it (the log replays, then carries on).
  */
 export function useRunEvents(runId: string | null, attempt = 0): RunStream {
   const [state, dispatch] = useReducer(reducer, initial)
@@ -72,7 +73,7 @@ export function useRunEvents(runId: string | null, attempt = 0): RunStream {
         const event = JSON.parse(e.data) as RunEvent
         dispatch({ type: 'event', event })
         if (event.type === 'error') dispatch({ type: 'status', status: 'failed', error: event.message })
-        if (event.type === 'done' || event.type === 'error') void finish()
+        if (event.type === 'done' || event.type === 'error' || event.type === 'review') void finish()
       })
     }
     source.addEventListener('error', (e) => {

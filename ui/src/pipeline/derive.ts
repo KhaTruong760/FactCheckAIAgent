@@ -3,10 +3,10 @@
 //
 // Node events only say when a node *finished*, so "what is running now" is inferred from
 // the graph's routing (graph/builder.py): plan -> research fan-out -> critique ->
-// ground_check -> (research again | write) -> audit -> (write again | finalize).
+// ground_check -> (research again | review | write) -> audit -> (write again | finalize).
 import type { NodeEvent, NodeName, RunEvent } from '../api/types'
 
-export const STAGES: NodeName[] = ['plan', 'research', 'critique', 'ground_check', 'write', 'audit', 'finalize']
+export const STAGES: NodeName[] = ['plan', 'research', 'critique', 'ground_check', 'review', 'write', 'audit', 'finalize']
 export const MAX_WRITE_ATTEMPTS = 2 // graph/builder.py: write -> audit cycles before finalizing anyway
 
 export type StageState = 'pending' | 'active' | 'done' | 'failed'
@@ -37,7 +37,7 @@ export interface Revision {
 }
 
 export interface Pipeline {
-  status: 'idle' | 'running' | 'done' | 'failed'
+  status: 'idle' | 'running' | 'review' | 'done' | 'failed'
   stages: Record<NodeName, Stage>
   lanes: Lane[]
   round: number
@@ -128,6 +128,15 @@ export function derivePipeline(events: RunEvent[]): Pipeline {
         onNode(ev)
         break
 
+      case 'review':
+        // ground_check's own event doesn't say a review comes next, so write was assumed
+        p.status = 'review'
+        for (const s of STAGES.slice(0, STAGES.indexOf('review'))) stages[s].state = 'done'
+        Object.assign(stages.write, { state: 'pending', entered: 0 })
+        enter('review')
+        stages.review.detail = 'waiting for you'
+        break
+
       case 'done':
         p.status = 'done'
         p.looping = null
@@ -208,6 +217,15 @@ export function derivePipeline(events: RunEvent[]): Pipeline {
         finish('ground_check', `${claims} claims failed`)
         p.looping = 'revision'
         startResearch(ids)
+        break
+      }
+
+      case 'review': {
+        const labels = Object.values(ev.verdicts ?? {}).map((v) => v?.label)
+        const approved = labels.filter((l) => l === 'SUPPORTED').length
+        stages.review.entered = 1
+        finish('review', `${approved} approved, ${labels.length - approved} rejected`)
+        if (stages.write.state !== 'active') enter('write') // already assumed, unless resumed at the review
         break
       }
 

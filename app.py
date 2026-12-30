@@ -19,10 +19,13 @@ import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+from langgraph.types import Command
+
 from agents.audit import audit_agent
 from agents.critique import critic_agent
 from agents.planner import planner_agent
 from agents.researcher import research_agent
+from agents.review import Decision
 from agents.writer import CITATION, writer_agent
 from graph.builder import build_graph
 from graph.checkpoint import memory_checkpointer, sqlite_checkpointer
@@ -39,6 +42,8 @@ REAL_NODES = {
     "audit": audit_agent
 }
 
+INTERRUPT = "__interrupt__"  # key of the "updates" chunk LangGraph sends when a node calls interrupt()
+
 REQUIRED_KEYS = ("ANTHROPIC_API_KEY", "TAVILY_API_KEY")
 
 RATING_LABELS = {
@@ -54,6 +59,10 @@ class UnknownRun(LookupError):
     pass
 
 
+class ReviewPending(RuntimeError):
+    """The run is paused at the review node; it needs decisions, which only the API takes."""
+
+
 def run(topic: str | None, ctx: RunContext, run_id: str | None = None, nodes: dict | None = None,
         log=lambda msg: None, mode: str = "topic", checkpointer=None,
         trace: JsonlTrace | None = None, max_concurrency: int | None = None) -> tuple[dict, dict[str, Usage]]:
@@ -62,42 +71,61 @@ def run(topic: str | None, ctx: RunContext, run_id: str | None = None, nodes: di
     With topic=None, continue run_id from its last checkpoint instead of starting a new run.
     Usage per node then only covers the steps run in this call. max_concurrency=1 runs the
     research branches one after another (the Week 5 sequential baseline).
+
+    Raises ReviewPending if the run stops for human review: with ctx.review, or when
+    resuming a run the API paused there.
     """
     graph, config, inputs = _prepare(topic, run_id, nodes, mode, checkpointer, max_concurrency)
     if inputs is None and not graph.get_state(config).values:
         raise UnknownRun(f"No checkpoint for run {config['configurable']['thread_id']!r}")
     by_node: dict[str, Usage] = {}
     for update in graph.stream(inputs, config, context=ctx, stream_mode="updates"):
+        if INTERRUPT in update:
+            continue
         for node, delta in update.items():
             log(f"  done: {node}")
             _record(by_node, node, delta, trace)
-    return graph.get_state(config).values, by_node
+    snap = graph.get_state(config)
+    if snap.interrupts:
+        raise ReviewPending(f"Run {config['configurable']['thread_id']} is waiting for human review")
+    return snap.values, by_node
 
 
 async def astream_run(topic: str | None, ctx: RunContext, run_id: str | None = None, nodes: dict | None = None,
                       mode: str = "topic", checkpointer=None, trace: JsonlTrace | None = None,
-                      max_concurrency: int | None = None) -> AsyncIterator[dict]:
+                      max_concurrency: int | None = None,
+                      decisions: dict[str, Decision] | None = None) -> AsyncIterator[dict]:
     """run() as an async stream of events, for the API's SSE endpoint. Same arguments, except
-    `checkpointer` must support async (async_sqlite_checkpointer or memory_checkpointer).
+    `checkpointer` must support async (async_sqlite_checkpointer or memory_checkpointer), and
+    `decisions` (with topic=None) answers a run paused for human review: see agents/review.py.
 
     Yields, in order:
       {"type": "progress", "node", "kind", "message", ...}  from emit() inside nodes (graph/progress.py)
       {"type": "node", "node": name, "update": delta}       when a node finishes; delta holds Pydantic models
       {"type": "done", "run_id", "state", "usage"}          once, at the end: full final state, usage per node
+      {"type": "review", "run_id", "claim_ids", "usage"}    instead of "done", if the run paused for human review
     """
     graph, config, inputs = _prepare(topic, run_id, nodes, mode, checkpointer, max_concurrency)
-    if inputs is None and not (await graph.aget_state(config)).values:
+    if decisions is not None:
+        # nested, since LangGraph reads a bare dict as {interrupt id: value} when it's empty
+        inputs = Command(resume={"decisions": decisions})
+    if topic is None and not (await graph.aget_state(config)).values:
         raise UnknownRun(f"No checkpoint for run {config['configurable']['thread_id']!r}")
     by_node: dict[str, Usage] = {}
     async for stream_mode, chunk in graph.astream(inputs, config, context=ctx, stream_mode=["updates", "custom"]):
         if stream_mode == "custom":
             yield {"type": "progress", **chunk}
             continue
+        if INTERRUPT in chunk:
+            continue
         for node, delta in chunk.items():
             _record(by_node, node, delta, trace)
             yield {"type": "node", "node": node, "update": delta}
-    state = (await graph.aget_state(config)).values
-    yield {"type": "done", "run_id": config["configurable"]["thread_id"], "state": state, "usage": by_node}
+    run_id, snap = config["configurable"]["thread_id"], await graph.aget_state(config)
+    if snap.interrupts:
+        yield {"type": "review", "run_id": run_id, **snap.interrupts[0].value, "usage": by_node}
+    else:
+        yield {"type": "done", "run_id": run_id, "state": snap.values, "usage": by_node}
 
 
 def _prepare(topic, run_id, nodes, mode, checkpointer, max_concurrency):
@@ -237,6 +265,9 @@ def main(argv: list[str] | None = None) -> int:
             state, by_node = run(args.topic, ctx, run_id=run_id, log=log, mode=mode, checkpointer=cp, trace=trace)
     except UnknownRun as e:
         log(str(e))
+        return 2
+    except ReviewPending as e:
+        log(f"{e}. Open it in the web UI to approve or reject its claims.")
         return 2
     except KeyboardInterrupt:
         log(f"Interrupted. Continue with: python app.py --resume {run_id}")

@@ -5,9 +5,9 @@ from datetime import date, datetime, timezone
 import pytest
 
 import app
-from app import UnknownRun, astream_run, format_usage, main, parse_args, render_markdown, run
+from app import ReviewPending, UnknownRun, astream_run, format_usage, main, parse_args, render_markdown, run
 from graph import builder
-from graph.checkpoint import async_sqlite_checkpointer
+from graph.checkpoint import async_sqlite_checkpointer, sqlite_checkpointer
 from graph.context import RunContext
 from graph.trace import JsonlTrace, read_trace
 from schemas import Claim, Evidence, Report, Usage
@@ -268,3 +268,25 @@ def test_stream_persists_to_sqlite_and_can_resume_only_known_runs(tmp_path):
     events, resumed = asyncio.run(go())
     assert [e["type"] for e in resumed] == ["done"]
     assert resumed[0]["state"]["report"] == events[-1]["state"]["report"]
+
+
+# --- human review ---
+
+def _always_partial(state):
+    out = builder.critique(state)
+    out["verdicts"] = {cid: v.model_copy(update={"label": "PARTIAL"}) for cid, v in out["verdicts"].items()}
+    return out
+
+
+def test_runs_without_a_reviewer_never_pause():
+    state, _ = run("Eiffel", RunContext(max_rounds=0), nodes={"critique": _always_partial})
+    assert state["report"].claim_ids == [] and len(state["unverified_claim_ids"]) == 2
+
+
+def test_cli_points_a_paused_run_to_the_web_ui(stub_pipeline, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(app, "REAL_NODES", {"critique": _always_partial})
+    with sqlite_checkpointer(tmp_path / "runs" / "checkpoints.sqlite") as cp, pytest.raises(ReviewPending):
+        run("Eiffel", RunContext(review=True, max_rounds=0), run_id="p1", checkpointer=cp)
+    assert main(["--resume", "p1"]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and "Run p1 is waiting for human review" in err

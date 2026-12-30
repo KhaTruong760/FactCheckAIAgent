@@ -274,3 +274,99 @@
   font-size: 0.85rem;
   word-break: break-word;
 }
+
+.status-pill[data-tone='waiting'] {
+  border-color: var(--partial);
+  color: var(--partial);
+}
+
+/* --- human review --- */
+
+.review {
+  margin-bottom: 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--partial);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.review h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.review p {
+  margin: 0.35rem 0 0;
+}
+
+.review ul {
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.review fieldset {
+  margin: 0;
+  min-width: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+/* floated, so the claim sits inside the card instead of on its border */
+.review legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-weight: 600;
+}
+
+.review legend + * {
+  clear: both;
+}
+
+.review blockquote {
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--border);
+  font-size: 0.88rem;
+}
+
+.review-choices,
+.review-submit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.review-choices {
+  margin-top: 0.6rem;
+}
+
+.review-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.review-choices label:has(input:checked) {
+  font-weight: 600;
+}
+
+.review-choices [data-choice='approve']:has(input:checked) {
+  border-color: var(--done);
+  color: var(--done);
+}
+
+.review-choices [data-choice='reject']:has(input:checked) {
+  border-color: var(--failed);
+  color: var(--failed);
+}

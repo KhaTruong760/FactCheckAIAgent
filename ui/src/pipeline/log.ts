@@ -12,6 +12,7 @@ export const STAGE_LABELS: Record<NodeName, string> = {
   research: 'Research',
   critique: 'Critic',
   ground_check: 'Ground check',
+  review: 'Review',
   write: 'Write',
   audit: 'Audit',
   finalize: 'Finalize',
@@ -27,6 +28,8 @@ export function logLine(ev: RunEvent): LogLine | null {
       // research branches report their own "done" progress line; one per branch would repeat it
       if (ev.node === 'research') return null
       return { node: ev.node, text: `${STAGE_LABELS[ev.node]} finished`, tone: 'done' }
+    case 'review':
+      return { node: 'review', text: 'Paused: waiting for a person to review claims', tone: 'loop' }
     case 'done':
       return { node: null, text: `Done in ${ev.elapsed_s.toFixed(0)} s, $${ev.usage.total.cost_usd.toFixed(2)}`, tone: 'done' }
     case 'error':

@@ -40,7 +40,7 @@ def ground_check(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
         emit("ground_check", "downgraded", f"{len(downgraded)} quotes not found on their pages",
              claim_ids=sorted(downgraded))
     if not requests:
-        emit("ground_check", "pass", "no revision needed, writing the report", round=state["round"])
+        emit("ground_check", "pass", "no revision needed", round=state["round"])
         return {"verdicts": downgraded, "revision_requests": []}
     sq_ids = [r.sub_question_id for r in requests]
     failing = sum(len(r.claim_ids) for r in requests)

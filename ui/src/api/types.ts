@@ -3,7 +3,7 @@
 export type Label = 'SUPPORTED' | 'PARTIAL' | 'UNSUPPORTED' | 'CONTRADICTED'
 export type Rating = 'TRUE' | 'FALSE' | 'MIXED' | 'DISPUTED' | 'NOT_ENOUGH_EVIDENCE'
 export type Mode = 'topic' | 'claim'
-export type NodeName = 'plan' | 'research' | 'critique' | 'ground_check' | 'write' | 'audit' | 'finalize'
+export type NodeName = 'plan' | 'research' | 'critique' | 'ground_check' | 'review' | 'write' | 'audit' | 'finalize'
 
 export interface SubQuestion {
   id: string
@@ -74,9 +74,14 @@ export interface RunRequest {
   max_sub_questions?: number // 1-8
 }
 
+// --- POST /runs/{id}/review ---
+
+export type Decision = 'approve' | 'reject'
+
 // --- GET /runs/{id} ---
 
-export type RunStatus = 'running' | 'done' | 'failed' | 'interrupted'
+/** review: paused until someone approves or rejects its PARTIAL claims */
+export type RunStatus = 'running' | 'review' | 'done' | 'failed' | 'interrupted'
 
 export interface RunView {
   run_id: string
@@ -94,6 +99,7 @@ export interface RunView {
   verdicts: Record<string, Verdict>
   sentence_verdicts: SentenceVerdict[]
   unverified_claim_ids: string[]
+  review_claim_ids?: string[] // what a run in review asks about; absent in older saved examples
   // by_node is null for runs this server process didn't start
   usage: { by_node: Record<string, Usage> | null; total: Usage }
 }
@@ -153,6 +159,7 @@ export type ProgressEvent = ProgressBase &
     | { node: 'ground_check'; kind: 'downgraded'; claim_ids: string[] }
     | { node: 'ground_check'; kind: 'pass'; round: number }
     | { node: 'ground_check'; kind: 'revise'; round: number; sub_question_ids: string[]; claims: number }
+    | { node: 'review'; kind: 'done'; approved: number; rejected: number; undecided: number }
   )
 
 export interface DoneEvent {
@@ -162,6 +169,12 @@ export interface DoneEvent {
   usage: { by_node: Record<string, Usage>; total: Usage }
 }
 
+/** The run paused for a person; the stream ends here until the decisions are posted. */
+export interface ReviewEvent {
+  type: 'review'
+  run_id: string
+}
+
 export interface ErrorEvent {
   type: 'error'
   run_id: string
@@ -169,5 +182,5 @@ export interface ErrorEvent {
   resumable: boolean
 }
 
-export type RunEvent = StartEvent | NodeEvent | ProgressEvent | DoneEvent | ErrorEvent
-export const EVENT_TYPES: RunEvent['type'][] = ['start', 'node', 'progress', 'done', 'error']
+export type RunEvent = StartEvent | NodeEvent | ProgressEvent | ReviewEvent | DoneEvent | ErrorEvent
+export const EVENT_TYPES: RunEvent['type'][] = ['start', 'node', 'progress', 'review', 'done', 'error']

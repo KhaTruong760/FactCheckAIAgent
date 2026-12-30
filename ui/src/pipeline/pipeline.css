@@ -12,6 +12,13 @@
   row-gap: 0.5rem;
 }
 
+/* with a review stage between ground_check and write */
+.pipeline[data-reviewed] {
+  grid-template-columns:
+    minmax(5rem, 1fr) auto minmax(14rem, 2.4fr) auto minmax(5.5rem, 1fr) auto minmax(6rem, 1fr)
+    auto minmax(5.5rem, 1fr) auto minmax(5rem, 1fr) auto minmax(5.5rem, 1fr) auto minmax(5.5rem, 1fr);
+}
+
 .arrow {
   align-self: start;
   padding-top: 0.6rem;
@@ -216,6 +223,10 @@
   grid-column: 9 / 12; /* write .. audit */
 }
 
+.pipeline[data-reviewed] .loop-rewrite {
+  grid-column: 11 / 14;
+}
+
 .loop-arrow {
   position: absolute;
   left: -0.45rem;
@@ -287,7 +298,8 @@
 }
 
 @media (max-width: 960px) {
-  .pipeline {
+  .pipeline,
+  .pipeline[data-reviewed] {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.25rem;
   }
@@ -298,7 +310,8 @@
     transform: rotate(90deg);
   }
 
-  .loop {
+  .loop,
+  .pipeline[data-reviewed] .loop-rewrite {
     grid-row: auto;
     grid-column: 1;
     height: auto;

@@ -20,4 +20,5 @@ class RunContext:
     critic: bool = True               # False skips critique and ground_check (so no revision rounds); the writer uses every claim
     max_rounds: int = 2               # revision rounds after the first research pass
     max_cost_usd: float = 1.00        # no new revision round once a run has spent this much
+    review: bool = False              # pause for a person to rule on PARTIAL claims (D9); off by default since evals and the CLI have nobody to ask
     rerank: bool = True               # cross-encoder reranking in `retrieve` (audit never reranks, D7); off for the ablation

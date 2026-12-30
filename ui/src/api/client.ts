@@ -1,5 +1,5 @@
 // HTTP calls to api/server.py. The base URL comes from VITE_API_URL (see ui/.env.example).
-import type { RunRequest, RunView } from './types'
+import type { Decision, RunRequest, RunView } from './types'
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 
@@ -46,5 +46,9 @@ export const getRun = (runId: string) => request<RunView>(runPath(runId))
 /** Continue a failed or interrupted run from its last checkpoint; its events stream again. */
 export const resumeRun = (runId: string) =>
   request<{ run_id: string }>(`${runPath(runId)}/resume`, { method: 'POST' })
+
+/** Answer a run paused for review, which then continues; its stream replays from the start. 409 if already answered. */
+export const reviewRun = (runId: string, decisions: Record<string, Decision>) =>
+  request<{ run_id: string }>(`${runPath(runId)}/review`, { method: 'POST', body: JSON.stringify({ decisions }) })
 
 export const eventsUrl = (runId: string) => `${API_URL}${runPath(runId)}/events`

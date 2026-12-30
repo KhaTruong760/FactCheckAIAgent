@@ -1,10 +1,11 @@
 import json
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from api.server import create_app
+from api.server import RunRecord, create_app
 from app import run
 from graph import builder
 from graph.checkpoint import sqlite_checkpointer
@@ -41,7 +42,7 @@ def events(client, run_id, last_event_id=None) -> list[dict]:
                 frame["data"] = json.loads(line[6:])
             elif not line and frame:
                 assert frame["event"] == frame["data"]["type"]
-                out.append({**frame["data"], "_id": frame["id"]})
+                out.append({**frame["data"], "_id": frame.get("id")})  # the review frame has no id
                 frame = {}
     return out
 
@@ -170,3 +171,100 @@ def test_runs_from_the_cli_are_readable(make_client, tmp_path):
     assert body["usage"]["by_node"] is None and body["usage"]["total"]["input_tokens"] == 6
     # not timed by this server: wall-clock comes from the checkpoints instead
     assert isinstance(body["elapsed_s"], float) and 0 <= body["elapsed_s"] < 5
+
+
+# --- human review ---
+
+def partial_critique(state):
+    """The stub critic, but it leaves both claims PARTIAL, so every run that allows it gets reviewed."""
+    out = builder.critique(state)
+    out["verdicts"] = {c: v.model_copy(update={"label": "PARTIAL", "reason": "no date"}) for c, v in out["verdicts"].items()}
+    return out
+
+
+Q1, Q2 = "q1-r0-c1", "q2-r0-c1"
+
+
+def paused_run(client) -> str:
+    run_id = start(client, max_rounds=0)
+    evs = events(client, run_id)
+    assert evs[-1] == {"type": "review", "run_id": run_id, "_id": None}  # the stream ends at the pause
+    return run_id
+
+
+def test_partial_claims_pause_the_run_until_decided(make_client):
+    client = make_client({"critique": partial_critique})
+    run_id = paused_run(client)
+    body = client.get(f"/runs/{run_id}").json()
+    assert body["status"] == "review" and body["report"] is None
+    assert body["review_claim_ids"] == [Q1, Q2]
+
+    resp = client.post(f"/runs/{run_id}/review", json={"decisions": {Q1: "approve", Q2: "reject"}})
+    assert resp.status_code == 202, resp.text
+    evs = events(client, run_id)
+    # one continuous log: it still starts at the plan, and the answered pause is not replayed
+    nodes = [e["node"] for e in evs if e["type"] == "node"]
+    assert nodes == ["plan", "research", "research", "critique", "ground_check", "review", "write", "audit", "finalize"]
+    assert [e["type"] for e in evs].count("review") == 0 and evs[-1]["type"] == "done"
+    assert evs[-1]["usage"]["total"]["input_tokens"] == 6  # the steps before the pause are counted too
+
+    body = client.get(f"/runs/{run_id}").json()
+    assert body["status"] == "done" and body["review_claim_ids"] == []
+    assert body["report"]["claim_ids"] == [Q1] and body["unverified_claim_ids"] == [Q2]
+    assert body["verdicts"][Q1]["label"] == "SUPPORTED"
+    assert body["verdicts"][Q2]["label"] == "UNSUPPORTED"
+    assert body["verdicts"][Q1]["reason"] == "Approved by a human reviewer (critic: PARTIAL). no date"
+
+
+def test_review_can_be_skipped(make_client):
+    client = make_client({"critique": partial_critique})
+    run_id = paused_run(client)
+    assert client.post(f"/runs/{run_id}/review", json={"decisions": {}}).status_code == 202
+    assert events(client, run_id)[-1]["type"] == "done"
+    body = client.get(f"/runs/{run_id}").json()
+    assert body["report"]["claim_ids"] == [] and body["unverified_claim_ids"] == [Q1, Q2]
+    assert body["verdicts"][Q1]["label"] == "PARTIAL"
+
+
+def test_paused_run_survives_a_server_restart(tmp_path):
+    def server():
+        return TestClient(create_app(nodes={"critique": partial_critique}, runs_dir=tmp_path))
+
+    with server() as client:
+        run_id = paused_run(client)
+    with server() as client:
+        assert client.get(f"/runs/{run_id}").json()["status"] == "review"
+        assert client.post(f"/runs/{run_id}/review", json={"decisions": {Q2: "approve"}}).status_code == 202
+        evs = events(client, run_id)
+        assert evs[0]["resumed"] is True and evs[-1]["type"] == "done"
+        assert [e["node"] for e in evs if e["type"] == "node"] == ["review", "write", "audit", "finalize"]
+        assert client.get(f"/runs/{run_id}").json()["report"]["claim_ids"] == [Q2]
+
+
+def test_bad_reviews_are_rejected_and_leave_the_run_paused(make_client):
+    client = make_client({"critique": partial_critique})
+    run_id = paused_run(client)
+    url = f"/runs/{run_id}/review"
+    assert client.post(url, json={"decisions": {"nope": "approve"}}).status_code == 422
+    assert client.post(url, json={"decisions": {Q1: "maybe"}}).status_code == 422
+    assert client.post(f"/runs/{run_id}/resume").status_code == 409  # needs decisions, not a plain resume
+    assert client.get(f"/runs/{run_id}").json()["status"] == "review"
+
+    assert client.post(url, json={"decisions": {Q1: "approve"}}).status_code == 202
+    events(client, run_id)
+    assert client.post(url, json={"decisions": {Q1: "approve"}}).status_code == 409
+    assert client.post("/runs/nope/review", json={"decisions": {}}).status_code == 404
+
+
+def test_paused_runs_do_not_use_up_the_run_limit(make_client):
+    client = make_client({"critique": partial_critique}, max_active_runs=1)
+    paused_run(client)
+    paused_run(client)
+
+
+def test_elapsed_time_leaves_out_the_wait_for_the_reviewer():
+    rec = RunRecord("r", RunContext(), started_at=100.0)
+    rec.pause()
+    rec.paused_at = 130.0
+    rec.unpause()
+    assert rec.running and time.time() - rec.started_at == pytest.approx(30, abs=1)

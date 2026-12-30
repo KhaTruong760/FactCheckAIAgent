@@ -8,9 +8,11 @@ import { STAGE_LABELS } from './log'
 import './pipeline.css'
 
 export function PipelineView({ pipeline: p }: { pipeline: Pipeline }) {
+  // most runs have nothing to review, and older ones had no such step: only show it when it's used
+  const reviewed = p.stages.review.entered > 0
   return (
-    <section className="pipeline" aria-label="Pipeline progress">
-      {STAGES.map((name, i) => (
+    <section className="pipeline" aria-label="Pipeline progress" data-reviewed={reviewed || undefined}>
+      {STAGES.filter((s) => s !== 'review' || reviewed).map((name, i) => (
         <Fragment key={name}>
           {i > 0 && (
             <span className="arrow" aria-hidden>

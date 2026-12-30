@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { RunView } from '../api/types'
@@ -99,6 +99,45 @@ describe('run page', () => {
     act(() => FakeEventSource.last.send({ type: 'start', run_id: 'b44e39d6', topic: null, mode: 'topic', resumed: true }))
     expect(screen.getByRole('status').textContent).toBe('Running')
     expect(screen.queryByRole('button', { name: 'Resume run' })).toBeNull()
+  })
+})
+
+describe('human review', () => {
+  const ids = Object.keys(run.verdicts).slice(0, 2)
+  const paused = { ...run, status: 'review', report: null, review_claim_ids: ids }
+
+  /** Open the paused run the way a live one gets there: the stream ends in a review event. */
+  async function openReview(reviewReply: { status: number; body: unknown }) {
+    go('?run=b44e39d6')
+    const fetch = serve({ 'GET /runs/b44e39d6': { body: paused }, 'POST /runs/b44e39d6/review': reviewReply })
+    render(<App />)
+    const stream = FakeEventSource.last
+    act(() => stream.send({ type: 'review', run_id: 'b44e39d6' }))
+    await screen.findByRole('heading', { name: '2 claims need your review' })
+    return { fetch, stream }
+  }
+
+  it('sends the decisions and follows the run again', async () => {
+    const { fetch, stream } = await openReview({ status: 202, body: { run_id: 'b44e39d6' } })
+    expect(screen.getByRole('status').textContent).toBe('Waiting for review')
+    expect(screen.queryByText('No report was written.')).toBeNull()
+
+    const claim = screen.getByRole('group', { name: run.claims[ids[0]].text })
+    fireEvent.click(within(claim).getByRole('radio', { name: 'Approve' }))
+    expect(screen.getByText('1 undecided')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue run' }))
+
+    await waitFor(() => expect(FakeEventSource.last).not.toBe(stream))
+    const [, init] = fetch.mock.calls.find(([url]) => url.endsWith('/review'))!
+    expect(JSON.parse(init!.body as string)).toEqual({ decisions: { [ids[0]]: 'approve' } })
+    expect(screen.queryByRole('button', { name: 'Continue run' })).toBeNull()
+  })
+
+  it('keeps the form and shows why when the decisions are refused', async () => {
+    await openReview({ status: 409, body: { detail: 'Run is not waiting for review' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue run' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Run is not waiting for review')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Continue run' }).disabled).toBe(false)
   })
 })
 

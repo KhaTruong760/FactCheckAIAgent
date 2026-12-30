@@ -169,6 +169,29 @@ describe('derivePipeline', () => {
     expect(after.stages.critique.entered).toBe(1)
   })
 
+  it('pauses at review, then replays past it to the writer', () => {
+    const before: RunEvent[] = [
+      start,
+      plan,
+      research({ c1: claim('c1', 'q1') }),
+      research({ c2: claim('c2', 'q2') }),
+      { type: 'node', ts: '', node: 'critique', verdicts: { c1: verdict('c1', 'PARTIAL'), c2: verdict('c2', 'PARTIAL') } },
+      { type: 'node', ts: '', node: 'ground_check', revision_requests: [] },
+    ]
+    const paused = derivePipeline([...before, { type: 'review', run_id: 'r' }])
+    expect(paused.status).toBe('review')
+    expect(states(paused)).toMatchObject({ ground_check: 'done', review: 'active', write: 'pending' })
+
+    const reviewed: RunEvent = { type: 'node', ts: '', node: 'review', verdicts: { c1: verdict('c1'), c2: verdict('c2', 'UNSUPPORTED') } }
+    const after = derivePipeline([...before, reviewed])
+    expect(after.stages.review).toMatchObject({ state: 'done', entered: 1, detail: '1 approved, 1 rejected' })
+    expect(after.stages.write).toMatchObject({ state: 'active', entered: 1 })
+
+    // answered after a server restart: the stream starts at the review
+    const resumed = derivePipeline([{ ...start, topic: null, resumed: true } as RunEvent, reviewed])
+    expect(states(resumed)).toMatchObject({ ground_check: 'done', review: 'done', write: 'active' })
+  })
+
   it('marks whatever was running as failed on an error', () => {
     const p = derivePipeline([
       start,
@@ -190,7 +213,9 @@ describe('a real run replayed from its trace (b44e39d6)', () => {
 
   it('ends with every stage done', () => {
     expect(p.status).toBe('done')
-    expect(Object.values(states(p))).toEqual(Array(7).fill('done'))
+    const { review, ...rest } = states(p)
+    expect(Object.values(rest)).toEqual(Array(7).fill('done'))
+    expect(review).toBe('pending') // nothing was reviewed: the view leaves the stage out
   })
 
   it('shows its revision round and its rewrite', () => {

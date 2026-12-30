@@ -3,7 +3,7 @@
 LLM nodes are stubs that return fixed data, so the topology (fan-out, revision
 loop, write/audit retry) can be tested before any prompts exist. Replace them
 one at a time with the real agents via build_graph(nodes={...}). ground_check
-needs no LLM, so the real one from agents/ is the default.
+and review need no LLM, so the real ones from agents/ are the default.
 """
 from datetime import datetime, timezone
 
@@ -12,6 +12,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Send
 
 from agents.ground_check import ground_check
+from agents.review import review, review_queue
 from graph.context import RunContext
 from graph.progress import emit
 from graph.state import PASSING, FactCheckInput, FactCheckOutput, FactCheckState, ResearchTask, initial_run_fields
@@ -105,7 +106,7 @@ def audit(state: FactCheckState) -> dict:
     return {"sentence_verdicts": sentence_verdicts, "usage": Usage(input_tokens=1)}
 
 
-# --- deterministic nodes (no LLM; ground_check lives in agents/) ---
+# --- deterministic nodes (no LLM; ground_check and review live in agents/) ---
 
 def finalize(state: FactCheckState) -> dict:
     unverified = sorted(
@@ -130,9 +131,10 @@ def route_after_research(state: FactCheckState, runtime: Runtime[RunContext]) ->
     return "critique" if ctx.critic else "write"
 
 
-def route_after_ground_check(state: FactCheckState) -> str | list[Send]:
+def route_after_ground_check(state: FactCheckState, runtime: Runtime[RunContext]) -> str | list[Send]:
     if not state["revision_requests"]:
-        return "write"
+        ctx = runtime.context or RunContext()
+        return "review" if ctx.review and review_queue(state) else "write"
     by_id = {sq.id: sq for sq in state["sub_questions"]}
     return [
         Send("research", ResearchTask(
@@ -159,6 +161,7 @@ DEFAULT_NODES = {
     "research": research,
     "critique": critique,
     "ground_check": ground_check,
+    "review": review,
     "write": write,
     "audit": audit,
     "finalize": finalize,
@@ -185,7 +188,8 @@ def build_graph(nodes: dict | None = None, checkpointer=None):
     g.add_conditional_edges("plan", route_after_plan, ["research"])
     g.add_conditional_edges("research", route_after_research, ["critique", "write"])
     g.add_edge("critique", "ground_check")
-    g.add_conditional_edges("ground_check", route_after_ground_check, ["research", "write"])
+    g.add_conditional_edges("ground_check", route_after_ground_check, ["research", "review", "write"])
+    g.add_edge("review", "write")
     g.add_edge("write", "audit")
     g.add_conditional_edges("audit", route_after_audit, ["write", "finalize"])
     g.add_edge("finalize", END)

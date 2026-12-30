@@ -62,7 +62,7 @@ export function traceToEvents(runId: string, topic: string, records: TraceRecord
         const claims = requests.reduce((n, q) => n + q.claim_ids.length, 0)
         progress({ node: 'ground_check', kind: 'revise', message: `round ${round}: ${claims} claims failed, re-researching ${ids.join(', ')}`, round, sub_question_ids: ids, claims })
       } else {
-        progress({ node: 'ground_check', kind: 'pass', message: 'no revision needed, writing the report', round })
+        progress({ node: 'ground_check', kind: 'pass', message: 'no revision needed', round })
       }
     }
     if (r.usage) {

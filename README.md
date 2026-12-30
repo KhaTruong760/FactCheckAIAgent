@@ -3,7 +3,8 @@
 A LangGraph pipeline that researches a topic or checks a claim: a planner splits it into
 sub-questions, researchers search and read pages in parallel, a critic checks every claim
 against its source and sends failures back for another round, and a writer produces a report
-that an auditor checks sentence by sentence. The web UI shows the pipeline live and, for each
+that an auditor checks sentence by sentence. In the web UI, a run whose claims are only partly
+supported pauses for you to approve or reject them. The UI also shows the pipeline live and, for each
 sentence of the report, the quote on the source page that supports it.
 
 ![Pipeline](docs/architecture.png)

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { Mode } from '../api/types'
 import { Link } from '../Link'
 
-export type Tone = 'active' | 'done' | 'failed' | 'muted'
+export type Tone = 'active' | 'done' | 'failed' | 'waiting' | 'muted'
 
 /** The title strip of a run page: what's being checked, its status, and page actions. */
 export function RunHeader(props: {
