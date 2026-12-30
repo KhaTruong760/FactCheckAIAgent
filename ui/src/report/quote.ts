@@ -1,15 +1,14 @@
 // Finds a verdict's quote on its source page, to show it highlighted in context.
 //
 // Quotes rarely match a page byte for byte: models swap curly quotes and dashes,
-// pages carry odd whitespace, and quotes join fragments with "...". So matching
-// compares letters and digits only, then falls back to the ellipsis fragments.
-// Over the saved runs this places 89% of quotes whole and 4% in part; the rest
-// really aren't on the page, which is what ground_check downgrades.
+// pages carry odd whitespace, and quotes join passages from different parts of the page,
+// with "..." or nothing between them. So matching compares letters and digits only, then
+// falls back to the passages, split where agents/ground_check.py splits them.
 
 export type Match = { spans: [number, number][]; whole: boolean }
 
 const WORD_CHAR = /[\p{L}\p{N}]/u
-const ELLIPSIS = /\s*(?:\[\s*\.\.\.\s*\]|\.\.\.|…)\s*/
+const PASSAGE_BREAK = /\s*(?:\[\s*(?:\.{3}|…)\s*\]|\.{3}|…|\n)\s*|(?<=[.!?;])\s+/
 
 /** The page reduced to lowercase letters and digits, and where each kept char came from. */
 function squash(text: string): { chars: string; at: number[] } {
@@ -36,7 +35,7 @@ export function locateQuote(page: string, quote: string): Match | null {
   const whole = find(quote)
   if (whole) return { spans: [whole], whole: true }
   const spans = quote
-    .split(ELLIPSIS)
+    .split(PASSAGE_BREAK)
     .filter((f) => squash(f).chars.length >= 15) // short fragments match by accident
     .map(find)
     .filter((s) => s !== null)

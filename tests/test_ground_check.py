@@ -65,6 +65,30 @@ def test_quote_must_be_on_the_page(quote):
     assert not quote_matches(quote, PAGE)
 
 
+LONG_PAGE = (PAGE + " Millions of people visit it every year, and most of them take the lift. "
+             "The tower is repainted about every seven years to protect it from rust.")
+
+
+@pytest.mark.parametrize("quote", [
+    "The Eiffel Tower was completed in March 1889 [...] The tower is repainted about every seven years",
+    "completed in March 1889 ... repainted about every seven years",
+    "It is 330 metres tall. The tower is repainted about every seven years to protect it from rust.",  # unmarked gap
+    "The tower is repainted about every seven years to protect it from rust.\nIt is 330 metres tall.",  # out of order
+])
+def test_a_quote_may_join_passages_that_are_all_on_the_page(quote):
+    assert quote_matches(quote, LONG_PAGE)
+
+
+@pytest.mark.parametrize("quote", [
+    "The Eiffel Tower was completed in March 1889 [...] The tower was moved to Lyon in 1920.",
+    "It is 330 metres tall. The tower was sold for scrap by its owners. Millions of people visit it every year",
+    "The tower is repainted about every seven years [...] in rus",  # a short piece must be whole words
+    "[...]",
+])
+def test_every_joined_passage_must_be_on_the_page(quote):
+    assert not quote_matches(quote, LONG_PAGE)
+
+
 # --- downgrades ---
 
 def test_grounded_verdicts_are_left_alone():

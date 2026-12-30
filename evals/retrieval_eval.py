@@ -23,7 +23,7 @@ import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from agents.ground_check import quote_matches
+from agents.ground_check import passage_matches
 from evals.metrics import mean, recall_at_k, reciprocal_rank
 from retrieval.credibility import domain_score
 from retrieval.index import Chunk, EvidenceIndex
@@ -71,7 +71,7 @@ def is_relevant(chunk: Chunk, q: dict) -> bool:
         if covered >= SPAN_OVERLAP * (end - start):
             return True
     # the same passage on a page kept in place of a near-duplicate of the gold page
-    return any(len(a) <= len(chunk.text) and quote_matches(a, chunk.text) for a in q["answers"])
+    return any(len(a) <= len(chunk.text) and passage_matches(a, chunk.text) for a in q["answers"])
 
 
 def scope_of(q: dict, pages_by_topic: dict[str, list[str]], scope: str) -> list[str] | None:

@@ -51,6 +51,12 @@ describe('locateQuote', () => {
     expect(m.spans.map((s) => page.slice(...s))).toEqual(['the most common cause of mass bleaching'])
   })
 
+  it('marks each passage of a quote that skips text without an ellipsis', () => {
+    const text = 'Cover rose in the northern region. The south was surveyed later. Cover stays near its average.'
+    const m = locateQuote(text, 'Cover rose in the northern region. Cover stays near its average.')!
+    expect(m.spans.map((s) => text.slice(...s))).toEqual(['Cover rose in the northern region', 'Cover stays near its average'])
+  })
+
   it('returns null for a quote that is not on the page', () => {
     expect(locateQuote(page, 'Coral cover doubled across the whole reef in 2025')).toBeNull()
     expect(locateQuote(page, '')).toBeNull()

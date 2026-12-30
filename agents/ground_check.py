@@ -3,6 +3,7 @@
 1. Grounded quotes: a verdict that cites a page must quote it. The quote is
    fuzzy-matched against the page text; below QUOTE_MATCH_THRESHOLD the verdict
    is downgraded to UNSUPPORTED, since the critic may have paraphrased or invented it.
+   A quote that joins passages from different parts of the page passes if each one is there.
 2. Revision: if too many claims still fail, and rounds and budget are left, the
    failing claims' sub-questions are sent back to research.
 
@@ -19,10 +20,14 @@ from graph.state import PASSING, FactCheckState
 from schemas import Evidence, RevisionRequest, Usage, Verdict
 
 QUOTE_MATCH_THRESHOLD = 90  # rapidfuzz partial_ratio, 0-100
+SHORT_PASSAGE = 20  # chars; pieces of a joined quote below this must match exactly, as whole words
 MAX_UNSUPPORTED_RATIO = 0.2  # revise only when more than this share of claims fails
 
 # curly quotes and dashes that pages and models swap freely
 _TRANSLATE = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
+
+# where a quote may jump to another part of the page: an ellipsis, a line break, a sentence end
+PASSAGE_BREAK = re.compile(r"\s*(?:\[\s*(?:\.{3}|…)\s*\]|\.{3}|…|\n)\s*|(?<=[.!?;])\s+")
 
 
 def ground_check(state: FactCheckState, runtime: Runtime[RunContext]) -> dict:
@@ -72,10 +77,31 @@ def check_quote(verdict: Verdict, page: Evidence | None) -> Verdict:
 
 
 def quote_matches(quote: str, text: str) -> bool:
-    quote, text = normalize(quote), normalize(text)
-    if not quote:
+    """Whether the quote is on the page: in one stretch, or as passages that are each on it.
+
+    Models are told to copy a single passage but sometimes join two, with "[...]" or with
+    nothing to show the gap, so the fallback splits at ellipses and sentence ends.
+    """
+    if passage_matches(quote, text):
+        return True
+    pieces = [p for p in PASSAGE_BREAK.split(quote) if re.search(r"\w", p)]
+    return len(pieces) > 1 and all(piece_matches(p, text) for p in pieces)
+
+
+def passage_matches(passage: str, text: str) -> bool:
+    """Fuzzy match against one continuous stretch of the text."""
+    passage, text = normalize(passage), normalize(text)
+    if not passage:
         return False
-    return fuzz.partial_ratio(quote, text, score_cutoff=QUOTE_MATCH_THRESHOLD) > 0
+    return fuzz.partial_ratio(passage, text, score_cutoff=QUOTE_MATCH_THRESHOLD) > 0
+
+
+def piece_matches(piece: str, text: str) -> bool:
+    short = normalize(piece)
+    if len(short) >= SHORT_PASSAGE:
+        return passage_matches(piece, text)
+    # a few characters fuzzy-match somewhere on almost any page
+    return re.search(rf"(?<!\w){re.escape(short)}(?!\w)", normalize(text)) is not None
 
 
 def normalize(s: str) -> str:
