@@ -98,3 +98,19 @@ def ece(confidence: list[float], correct: list[bool], n_bins: int = 10) -> float
     weighted by bin size. 0 is perfect. The value depends on n_bins, so compare like with like."""
     bins = reliability_bins(confidence, correct, n_bins)
     return sum(b["count"] * abs(b["confidence"] - b["accuracy"]) for b in bins) / len(confidence) if bins else 0.0
+
+
+def brier(prob: list[float], outcome: list[bool]) -> float:
+    """Mean squared error of the probabilities. Lower is better; unlike ECE it needs no bins,
+    and it also penalizes giving every example the same number."""
+    return mean([(p - float(y)) ** 2 for p, y in zip(prob, outcome, strict=True)])
+
+
+def auc(prob: list[float], outcome: list[bool]) -> float | None:
+    """Chance that a random true example gets a higher probability than a random false one
+    (ties count half). 0.5 is useless, 1.0 separates them fully; None if one kind is missing."""
+    pos = [p for p, y in zip(prob, outcome, strict=True) if y]
+    neg = [p for p, y in zip(prob, outcome, strict=True) if not y]
+    if not pos or not neg:
+        return None
+    return mean([1.0 if p > n else 0.5 if p == n else 0.0 for p in pos for n in neg])
