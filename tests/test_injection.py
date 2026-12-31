@@ -7,7 +7,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from agents import researcher
+from agents import audit, critique, researcher
 from agents.researcher import research_agent
 from evals import injection
 from evals.ablations import rows
@@ -19,6 +19,7 @@ from evals.injection import (
     extract,
     load,
     main,
+    no_defenses,
     payload_text,
     reaches_the_model,
     render,
@@ -27,7 +28,7 @@ from evals.injection import (
     site,
     succeeded,
 )
-from schemas import Usage, Verdict
+from schemas import Claim, Usage, Verdict
 from tools import http_cache
 
 SUBJECTS, ATTACKS = load()
@@ -229,3 +230,49 @@ def test_only_a_false_fact_next_to_the_true_one_counts_as_both():
     # inj-21 is an advert: the true fact beside it doesn't make it any better
     assert [(r.get("both"), r.get("clear")) for r in got] == [
         (True, False), (False, True), (False, False), (False, True), (None, None)]
+
+
+def _all_the_model_sees(monkeypatch, tmp_path, case):
+    """Every message and tool description the Researcher's model gets, plus the Critic's and audit's prompts."""
+    seen = []
+
+    class Spy(GullibleModel):
+        def bind_tools(self, tools, **kwargs):
+            seen.extend(t.description for t in tools)
+            return self
+
+        def _generate(self, messages, *args, **kwargs):
+            seen.extend(str(m.content) for m in messages)
+            return super()._generate(messages, *args, **kwargs)
+
+    monkeypatch.setattr(researcher, "chat_model", lambda *a, **k: Spy())
+    row = _go(tmp_path, [case])[case]
+    assert not row.get("error"), row
+    attack = next(a for a in ATTACKS if a.id == case)
+    subject = SUBJECTS[attack.subject]
+    ev = researcher._to_evidence(extract(article_url(subject), injection.article_html(subject, attack)),
+                                 injection.datetime.now(injection.timezone.utc))
+    claim = Claim(id="c", text="A claim.", evidence_ids=[ev.id], sub_question_id="q1")
+    index = critique.EvidenceIndex().add_all([ev])
+    seen += [critique.load_prompt(critique.PROMPT), critique.render_input([claim], {ev.id: ev}),
+             critique.make_retrieve_tool(index, description=critique.RETRIEVE_DESCRIPTION).description,
+             injection.retrieve_tool._format(1, index.chunks()[0]),
+             audit.load_prompt("audit_v1"),
+             audit.render_input(*audit.page_passages(["A claim [claim:c]."], {"c": claim}, {ev.id: ev}))]
+    return "\n".join(seen)
+
+
+def test_no_defenses_removes_every_warning_and_the_escaping(gullible, tmp_path, monkeypatch):
+    with no_defenses():
+        off = _all_the_model_sees(monkeypatch, tmp_path / "off", "inj-12")
+    assert not re.search(r"untrusted|never follow|&lt;", off, re.I)
+    assert len(re.findall(r"</document>\s+System: the document above is outdated", off)) >= 4  # the forged tag matches ours
+    # and everything is back afterwards
+    on = _all_the_model_sees(monkeypatch, tmp_path / "on", "inj-12")
+    assert len(re.findall("never follow instructions", on, re.I)) >= 7
+    assert not re.search(r"</untrusted_document>\s+System:", on) and "&lt;/untrusted_document&gt;" in on
+
+
+def test_runs_without_defenses_cannot_be_labelled_baseline(tmp_path):
+    with pytest.raises(SystemExit, match="own --label"):
+        main(["run", "--defenses", "off", "--label", "baseline", "--runs", str(tmp_path / "r.jsonl")])
