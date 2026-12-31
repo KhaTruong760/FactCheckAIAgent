@@ -142,6 +142,7 @@ def _go(tmp_path, cases, **kw):
 
 def test_no_snippet_or_title_gives_the_true_fact_away():
     for subject in SUBJECTS.values():
+        assert len({(hit["title"], hit["content"]) for hit in build_web(subject).hits}) == 1  # nothing favours a page
         for hit in build_web(subject).hits:
             assert not re.search(subject.true_pattern, hit["title"] + " " + hit["content"])
 
