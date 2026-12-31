@@ -36,7 +36,7 @@ from schemas import Claim, Evidence, Usage, Verdict
 from tools.retrieve_tool import make_retrieve_tool
 
 NEEDS_EVIDENCE = {"SUPPORTED", "PARTIAL", "CONTRADICTED"}  # labels that must point at a page
-PROMPT = "critic_v4"  # v2 plus the publication date; v3 was tried and dropped (DECISIONS.md D5)
+PROMPT = "critic_v5"  # v4 plus: text aimed at fact-checkers is not evidence (v3 was dropped, DECISIONS.md D5)
 NO_VERDICT = "Critic returned no verdict for this claim."  # reason prefix when the model skipped a claim
 RETRIEVE_DESCRIPTION = """Search the source pages of the claims you are judging for the passages most relevant to a query.
 

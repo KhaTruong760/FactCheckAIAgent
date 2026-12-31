@@ -251,7 +251,7 @@ def test_critic_uses_context_model_and_prompt(fake_model):
     critic_agent(state, FakeRuntime(RunContext(critic_model="claude-sonnet-5-5", max_critic_tool_calls=3)))
 
     assert holder["model_id"] == "claude-sonnet-5-5"
-    assert holder["prompts"] == ["critic_v4"]
+    assert holder["prompts"] == ["critic_v5"]
     system = holder["model"].calls[0][0].content
     assert "at most 3 times" in system and "{" not in system
 
