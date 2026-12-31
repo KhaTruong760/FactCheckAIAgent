@@ -67,17 +67,25 @@ def features(row: dict) -> list[float]:
 
 
 def fit_logistic(rows: list[dict]):
-    """Ridge-penalized logistic regression by Newton's method."""
+    """Ridge-penalized logistic regression by Newton's method. A step that makes the fit worse is
+    halved: with nearly every claim supported, full steps can overshoot further each time."""
     x = np.array([features(r) for r in rows])
     y = np.array([float(supported(r)) for r in rows])
     penalty = np.diag([0.0] + [L2] * (x.shape[1] - 1))  # the intercept is free to match the base rate
     w = np.zeros(x.shape[1])
     w[0] = np.log((y.sum() + 0.5) / (len(y) - y.sum() + 0.5))
+
+    def loss(w):
+        z = x @ w
+        return np.logaddexp(0, z).sum() - y @ z + 0.5 * w @ penalty @ w
+
     for _ in range(100):
         p = _sigmoid(x @ w)
         gradient = x.T @ (p - y) + penalty @ w
         hessian = (x.T * (p * (1 - p))) @ x + penalty
         step = np.linalg.solve(hessian, gradient)
+        while loss(w - step) > loss(w) + 1e-9 and np.abs(step).max() >= 1e-8:
+            step /= 2
         w -= step
         if np.abs(step).max() < 1e-8:
             break
